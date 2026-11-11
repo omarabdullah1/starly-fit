@@ -58,6 +58,12 @@ class AvatarStage extends StatelessWidget {
                   disableZoom: true,
                   disablePan: true,
                   cameraOrbit: '0deg 80deg auto',
+                  minCameraOrbit: 'auto 68deg auto',
+                  maxCameraOrbit: 'auto 88deg auto',
+                  fieldOfView: '28deg',
+                  exposure: 1.15,
+                  shadowIntensity: 0.45,
+                  shadowSoftness: 0.8,
                   interactionPrompt: InteractionPrompt.none,
                 );
               },

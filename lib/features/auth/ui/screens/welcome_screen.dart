@@ -29,7 +29,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
   @override
   void initState() {
     super.initState();
-    _timer = Timer.periodic(const Duration(seconds: 5), (_) {
+    _timer = Timer.periodic(const Duration(seconds: 8), (_) {
       if (mounted) {
         setState(() => _gender = _gender == Gender.male ? Gender.female : Gender.male);
       }

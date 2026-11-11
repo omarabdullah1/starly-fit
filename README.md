@@ -48,8 +48,8 @@ Drop GLB models at `assets/avatars/male.glb` and `assets/avatars/female.glb` to 
 - `release.yml`: on merge into `main` → bump version (Conventional Commits) → build APK →
   Firebase App Distribution (group `testers`) with release notes → tag + GitHub release → sync `dev` →
   comment notes on the merged PR.
-- Required secret: `FIREBASE_SERVICE_ACCOUNT` (JSON key of a service account with the
-  *Firebase App Distribution Admin* role).
+- Required secret: `FIREBASE_TOKEN` (from `firebase login:ci`; the workflow uploads with the
+  firebase CLI `appdistribution:distribute`).
 
 ## Development
 ```bash

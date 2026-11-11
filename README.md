@@ -43,6 +43,11 @@ Crew create / rotate it through a secondary Firebase app instance, so their own 
 Drop GLB models at `assets/avatars/male.glb` and `assets/avatars/female.glb` to render them in 3D
 (auto-rotate, orbit). Without them an animated holographic silhouette is shown.
 
+## App icon
+Neon "G" (Gymanagy) with a dumbbell crossbar inside a 12-hour schedule dial.
+Regenerate: `flutter test tool/icon/generate_icon_test.dart && dart run flutter_launcher_icons`
+(then revert any change the plugin makes to `ios/Runner.xcodeproj/project.pbxproj`).
+
 ## CI / CD
 - `ci.yml`: analyze + tests on PRs to `dev` / `main`.
 - `release.yml`: on merge into `main` → bump version (Conventional Commits) → build APK →

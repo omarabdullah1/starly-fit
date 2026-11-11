@@ -21,7 +21,7 @@ void main() async {
   );
 
   try {
-    await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+    await _initFirebase();
   } catch (e) {
     runApp(_FirebaseMissingApp(error: e.toString()));
     return;
@@ -30,6 +30,19 @@ void main() async {
   final prefs = await SharedPreferences.getInstance();
   Injection.setup(prefs);
   runApp(const GymanagyApp());
+}
+
+/// On Android the google-services plugin already creates the native
+/// `[DEFAULT]` app at startup, so a second `initializeApp` throws
+/// `duplicate-app`. Reuse the existing app in that case.
+Future<void> _initFirebase() async {
+  if (Firebase.apps.isNotEmpty) return;
+  try {
+    await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  } on FirebaseException catch (e) {
+    if (e.code != 'duplicate-app') rethrow;
+    Firebase.app();
+  }
 }
 
 class GymanagyApp extends StatelessWidget {

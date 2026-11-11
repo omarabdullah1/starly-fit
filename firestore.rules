@@ -1,0 +1,154 @@
+rules_version = '2';
+
+// Gymanagy security rules.
+// Roles live in users/{uid}.role:
+//   client | trainer | assistant | fitness_manager | fitness_director
+service cloud.firestore {
+  match /databases/{db}/documents {
+
+    // ── Helpers ────────────────────────────────────────────────────
+    function signedIn() { return request.auth != null; }
+    function me() { return get(/databases/$(db)/documents/users/$(request.auth.uid)).data; }
+    function role() { return me().role; }
+    function active() { return me().get('active', true) == true; }
+
+    function isCrew() {
+      return signedIn() && active() &&
+        role() in ['trainer', 'assistant', 'fitness_manager', 'fitness_director'];
+    }
+    function isTrainer()   { return isCrew() && role() == 'trainer'; }
+    function isAssistant() { return isCrew() && role() == 'assistant'; }
+    function isManager()   { return isCrew() && role() == 'fitness_manager'; }
+    function isDirector()  { return isCrew() && role() == 'fitness_director'; }
+    function isMember()    { return signedIn() && active() && role() == 'client'; }
+
+    function myBranch() { return me().get('branchId', ''); }
+    function sameBranch(branchId) { return isDirector() || (isCrew() && myBranch() == branchId); }
+    function isMemberOf(clientId) { return isMember() && me().clientId == clientId; }
+
+    function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+
+    // ── Profiles ───────────────────────────────────────────────────
+    match /users/{uid} {
+      // Crew profiles are visible to every signed-in user (members need
+      // their coach's schedule); member profiles only to self + crew.
+      allow read: if signedIn() &&
+        (request.auth.uid == uid || isCrew() || resource.data.role != 'client');
+
+      allow create: if isDirector()
+        || (isManager() && request.resource.data.branchId == myBranch()
+            && request.resource.data.role in ['trainer', 'assistant'])
+        // Member login profile created when a PIN is generated.
+        || (isCrew() && request.resource.data.role == 'client'
+            && sameBranch(request.resource.data.branchId));
+
+      allow update: if isDirector()
+        || (isManager() && resource.data.branchId == myBranch()
+            && request.resource.data.role == resource.data.role
+            && resource.data.role != 'fitness_director')
+        // Trainers edit their own schedule / cover list.
+        || (request.auth.uid == uid && isCrew() && changed().hasOnly(
+            ['schedule', 'coverTrainerIds', 'offDates', 'breakSplits', 'name', 'phone', 'gender']))
+        // Assistants can tune trainer schedules in their branch.
+        || (isAssistant() && resource.data.role == 'trainer'
+            && resource.data.branchId == myBranch()
+            && changed().hasOnly(['schedule', 'coverTrainerIds', 'offDates', 'breakSplits']))
+        // Crew keeps member login profiles in sync.
+        || (isCrew() && resource.data.role == 'client' && sameBranch(resource.data.branchId));
+
+      allow delete: if isDirector();
+    }
+
+    // ── Branches ───────────────────────────────────────────────────
+    match /branches/{branchId} {
+      allow read: if signedIn();
+      allow write: if isDirector();
+    }
+
+    // ── Members ────────────────────────────────────────────────────
+    match /clients/{clientId} {
+      allow read: if isCrew() || isMemberOf(clientId);
+      allow create: if isCrew() && sameBranch(request.resource.data.branchId);
+      allow update: if (isCrew() && sameBranch(resource.data.branchId))
+        || (isMemberOf(clientId) && changed().hasOnly([
+            'weightKg', 'heightCm', 'bmi', 'bodyFatPct', 'muscleMassKg',
+            'metricsCount', 'xp', 'lastMetricAt']));
+      allow delete: if isManager() && resource.data.branchId == myBranch() || isDirector();
+
+      match /metrics/{metricId} {
+        allow read: if isCrew() || isMemberOf(clientId);
+        allow create: if isCrew() || isMemberOf(clientId);
+        allow update, delete: if isCrew()
+          || (isMemberOf(clientId) && resource.data.enteredBy == request.auth.uid);
+      }
+
+      // Coach notes are private to the crew.
+      match /notes/{noteId} {
+        allow read: if isCrew();
+        allow create: if isCrew() && request.resource.data.authorId == request.auth.uid;
+        allow delete: if isCrew() && resource.data.authorId == request.auth.uid;
+      }
+    }
+
+    // Member PINs: crew only.
+    match /client_secrets/{clientId} {
+      allow read, write: if isCrew();
+    }
+
+    // ── Sessions (hour slots) ──────────────────────────────────────
+    match /sessions/{sessionId} {
+      allow read: if signedIn();
+
+      allow create: if isCrew()
+        || (isMember()
+            && request.resource.data.clientIds == [me().clientId]
+            && request.resource.data.trainerId == me().trainerId);
+
+      allow update: if isCrew()
+        || (isMember() && changed().hasOnly(['clientIds', 'clientNames']) && (
+            // join an open group
+            (resource.data.type == 'group'
+              && request.resource.data.clientIds.toSet()
+                   .difference(resource.data.clientIds.toSet()) == [me().clientId].toSet()
+              && request.resource.data.clientIds.size() <= resource.data.capacity)
+            // leave
+            || resource.data.clientIds.toSet()
+                 .difference(request.resource.data.clientIds.toSet()) == [me().clientId].toSet()
+          ));
+
+      allow delete: if isCrew()
+        || (isMember() && resource.data.clientIds == [me().clientId]);
+    }
+
+    // ── Requests (approval workflows) ──────────────────────────────
+    match /requests/{requestId} {
+      allow read: if signedIn() && (
+        resource.data.createdById == request.auth.uid
+        || isDirector()
+        || (isCrew() && (resource.data.branchId == myBranch()
+                         || resource.data.trainerId == request.auth.uid)));
+
+      allow create: if signedIn() && request.resource.data.createdById == request.auth.uid;
+
+      allow update: if isDirector()
+        || (isCrew() && (resource.data.branchId == myBranch()
+                         || resource.data.trainerId == request.auth.uid))
+        || (resource.data.createdById == request.auth.uid
+            && request.resource.data.status == 'cancelled');
+    }
+
+    // ── Breaks ─────────────────────────────────────────────────────
+    match /breaks/{breakId} {
+      allow read: if isCrew();
+      allow create: if isTrainer() && request.resource.data.trainerId == request.auth.uid;
+      allow update: if isCrew() && sameBranch(resource.data.branchId);
+      allow delete: if isCrew() && resource.data.trainerId == request.auth.uid;
+    }
+
+    match /delegations/{delegationId} {
+      allow read: if isCrew();
+      allow create, update: if isDirector() || isManager()
+        || (isAssistant() && me().get('permissions', {}).get('delegateBreakApprover', false) == true);
+    }
+  }
+}

@@ -1,0 +1,120 @@
+name: Release to Firebase App Distribution
+
+# Runs when dev is merged into main:
+#   1. bump pubspec version from Conventional Commits
+#   2. build the release APK
+#   3. upload to Firebase App Distribution with generated release notes
+#   4. commit + tag the bump, sync dev, create a GitHub release
+#   5. comment the notes on the merged PR
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+env:
+  FIREBASE_ANDROID_APP_ID: 1:693636938723:android:eeaad2cf3114d3f9d53ed6
+  TESTER_GROUPS: testers
+
+jobs:
+  release:
+    # Skip the bump commit this workflow pushes itself.
+    if: "!contains(github.event.head_commit.message, 'chore(release)')"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: main
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.47.9
+          cache: true
+
+      - name: Bump version
+        id: version
+        run: |
+          chmod +x scripts/*.sh
+          NEW=$(scripts/bump_version.sh pubspec.yaml)
+          echo "full=$NEW" >> "$GITHUB_OUTPUT"
+          echo "name=${NEW%%+*}" >> "$GITHUB_OUTPUT"
+          scripts/release_notes.sh "$NEW" > release_notes.md
+          echo "--- release notes ---"
+          cat release_notes.md
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Test
+        run: flutter test
+
+      - name: Build APK
+        run: flutter build apk --release
+
+      - name: Upload to Firebase App Distribution
+        uses: wzieba/Firebase-Distribution-Github-Action@v1
+        with:
+          appId: ${{ env.FIREBASE_ANDROID_APP_ID }}
+          serviceCredentialsFileContent: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          groups: ${{ env.TESTER_GROUPS }}
+          releaseNotesFile: release_notes.md
+          file: build/app/outputs/flutter-apk/app-release.apk
+
+      - name: Commit version bump, tag, sync dev
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add pubspec.yaml
+          git commit -m "chore(release): v${{ steps.version.outputs.full }} [skip ci]"
+          git tag "v${{ steps.version.outputs.name }}"
+          git push origin main --follow-tags
+          # Keep dev on the same version to avoid merge conflicts.
+          git fetch origin dev
+          git checkout dev
+          git merge --no-ff main -m "chore(release): sync v${{ steps.version.outputs.full }} into dev [skip ci]"
+          git push origin dev
+
+      - name: GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.version.outputs.name }}
+          name: Gymanagy v${{ steps.version.outputs.full }}
+          body_path: release_notes.md
+          files: build/app/outputs/flutter-apk/app-release.apk
+
+      - name: Comment release notes on the merged PR
+        uses: actions/github-script@v7
+        env:
+          VERSION: ${{ steps.version.outputs.full }}
+        with:
+          script: |
+            const fs = require('fs');
+            const notes = fs.readFileSync('release_notes.md', 'utf8');
+            const { data: prs } = await github.rest.repos.listPullRequestsAssociatedWithCommit({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              commit_sha: context.sha,
+            });
+            const body = `🚀 **v${process.env.VERSION}** uploaded to Firebase App Distribution\n\n${notes}`;
+            for (const pr of prs.filter(p => p.merged_at)) {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: pr.number,
+                body,
+              });
+            }

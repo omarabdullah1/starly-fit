@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "693636938723",
+    "project_id": "gymanagy-app",
+    "storage_bucket": "gymanagy-app.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:693636938723:android:eeaad2cf3114d3f9d53ed6",
+        "android_client_info": {
+          "package_name": "com.starly.gymanagy"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDkMFo2_R16UPCY5wfnM5hD9v8wxvNgQJU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

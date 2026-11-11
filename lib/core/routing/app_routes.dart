@@ -1,0 +1,35 @@
+/// Central route names for Gymanagy.
+abstract final class AppRoutes {
+  static const String splash = '/splash';
+  static const String welcome = '/welcome';
+  static const String crewLogin = '/login/crew';
+  static const String memberLogin = '/login/member';
+
+  /// Member home shell (lobby / book / progress / profile).
+  static const String member = '/member';
+
+  /// Crew home shell (tabs depend on role).
+  static const String crew = '/crew';
+
+  static const String clients = '/clients';
+  static const String clientNew = '/clients/new';
+  static const String client = '/clients/:id';
+  static const String clientEdit = '/clients/:id/edit';
+  static const String clientMetric = '/clients/:id/metric';
+
+  static const String crewNew = '/team/new';
+  static const String crewMember = '/team/:uid';
+  static const String schedule = '/schedule/:uid';
+  static const String branches = '/branches';
+  static const String leaderboard = '/leaderboard';
+  static const String leave = '/leave';
+  static const String breaks = '/breaks';
+
+  static const authRoutes = {welcome, crewLogin, memberLogin};
+
+  static String clientDetails(String id) => '/clients/$id';
+  static String clientEditPath(String id) => '/clients/$id/edit';
+  static String clientMetricPath(String id) => '/clients/$id/metric';
+  static String crewDetails(String uid) => '/team/$uid';
+  static String schedulePath(String uid) => '/schedule/$uid';
+}

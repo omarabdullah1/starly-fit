@@ -8,16 +8,16 @@ import 'package:starly_fit/features/requests/data/models/request_policy.dart';
 
 void main() {
   AppRequest offDay(RequestStatus status) => AppRequest(
-        id: 'r1',
-        type: RequestType.offDayBooking,
-        status: status,
-        branchId: 'b1',
-        createdById: 'member',
-        createdByName: 'Member',
-        createdByRole: 'client',
-        createdAt: DateTime(2030),
-        trainerId: 't1',
-      );
+    id: 'r1',
+    type: RequestType.offDayBooking,
+    status: status,
+    branchId: 'b1',
+    createdById: 'member',
+    createdByName: 'Member',
+    createdByRole: 'client',
+    createdAt: DateTime(2030),
+    trainerId: 't1',
+  );
 
   const trainer = AppUser(uid: 't1', role: UserRole.trainer, name: 'T', branchId: 'b1');
   const assistant = AppUser(uid: 'a1', role: UserRole.assistant, name: 'A', branchId: 'b1');
@@ -29,8 +29,12 @@ void main() {
     permissions: AssistantPermissions(finalApproveOffDay: true),
   );
   const manager = AppUser(uid: 'm1', role: UserRole.fitnessManager, name: 'M', branchId: 'b1');
-  const otherManager =
-      AppUser(uid: 'm2', role: UserRole.fitnessManager, name: 'M2', branchId: 'b2');
+  const otherManager = AppUser(
+    uid: 'm2',
+    role: UserRole.fitnessManager,
+    name: 'M2',
+    branchId: 'b2',
+  );
 
   test('off-day chain: trainer -> cover -> manager (or permitted assistant)', () {
     const cover = AppUser(uid: 'c1', role: UserRole.trainer, name: 'C', branchId: 'b1');

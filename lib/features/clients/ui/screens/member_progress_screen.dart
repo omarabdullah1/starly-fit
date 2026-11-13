@@ -4,15 +4,13 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/routing/app_routes.dart';
-import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_typography.dart';
-import '../../../../core/utils/body_math.dart';
-import '../../../../core/utils/date_x.dart';
 import '../../../../core/widgets/diamond_button.dart';
-import '../../../../core/widgets/hud_card.dart';
 import '../../../../core/widgets/hud_common.dart';
 import '../../../../core/widgets/hud_toggle.dart';
-import '../../../booking/data/models/training_session.dart';
+import '../../../history/data/models/session_stats.dart';
+import '../../../history/logic/session_history_state.dart';
+import '../../../history/ui/widgets/history_body.dart';
 import '../../../home/logic/member_home_cubit.dart';
 import '../../../home/logic/member_home_state.dart';
 import '../widgets/metric_chart.dart';
@@ -28,6 +26,7 @@ class MemberProgressScreen extends StatefulWidget {
 
 class _MemberProgressScreenState extends State<MemberProgressScreen> {
   int _tab = 0;
+  StatsPeriod _period = StatsPeriod.all;
 
   @override
   Widget build(BuildContext context) {
@@ -67,17 +66,15 @@ class _MemberProgressScreenState extends State<MemberProgressScreen> {
                         padding: EdgeInsets.only(bottom: 8.h),
                         child: MetricHistoryTile(metric: state.metrics[i]).hudIn(i),
                       ),
-                ] else ...[
-                  SectionHeader(title: 'Session history', trailing: '${state.past.length}'),
-                  if (state.past.isEmpty)
-                    Text('No sessions yet.', style: AppTypography.caption)
-                  else
-                    for (var i = 0; i < state.past.length; i++)
-                      Padding(
-                        padding: EdgeInsets.only(bottom: 8.h),
-                        child: _SessionHistoryTile(session: state.past[i]).hudIn(i),
-                      ),
-                ],
+                ] else
+                  HistoryBody(
+                    scope: HistoryScope.member,
+                    sessions: state.sessions,
+                    period: _period,
+                    onPeriod: (p) => setState(() => _period = p),
+                    clientId: client.id,
+                    ownTrainerId: client.trainerId,
+                  ),
               ],
             ),
             Positioned(
@@ -92,46 +89,6 @@ class _MemberProgressScreenState extends State<MemberProgressScreen> {
           ],
         );
       },
-    );
-  }
-}
-
-class _SessionHistoryTile extends StatelessWidget {
-  const _SessionHistoryTile({required this.session});
-
-  final TrainingSession session;
-
-  @override
-  Widget build(BuildContext context) {
-    final done = session.status == SessionStatus.completed;
-    return HudCard(
-      accent: done ? AppColors.success : AppColors.textHint,
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  DateX.pretty(session.startAt).toUpperCase(),
-                  style: AppTypography.hudTitle.copyWith(fontSize: 13),
-                ),
-                Text(
-                  '${DateX.hourRange(session.hour)} · ${session.trainerName ?? ''}',
-                  style: AppTypography.caption,
-                ),
-              ],
-            ),
-          ),
-          HudBadge(
-            text: done ? '+50 XP' : 'Unmarked',
-            color: done ? AppColors.success : AppColors.textHint,
-          ),
-          SizedBox(width: 6.w),
-          Text(BodyMath.fmt(session.clientIds.length.toDouble()), style: AppTypography.caption),
-          const Icon(Icons.person_rounded, size: 14, color: AppColors.textHint),
-        ],
-      ),
     );
   }
 }

@@ -22,10 +22,13 @@ enum RequestType {
       RequestType.values.firstWhere((t) => t.key == k, orElse: () => RequestType.leave);
 }
 
-/// Workflow stage. Off-day booking:
-/// pendingTrainer -> pendingAssistant -> (pendingManager) -> approved.
+/// Workflow stage.
+/// Off-day: pendingTrainer -> (pendingMember) -> pendingCover -> pendingManager -> approved.
+/// Leave: pendingAssistant -> pendingManager -> approved (or pendingDirector).
 enum RequestStatus {
   pendingTrainer('pending_trainer', 'Awaiting Trainer'),
+  pendingMember('pending_member', 'Awaiting Member'),
+  pendingCover('pending_cover', 'Awaiting Cover Trainer'),
   pendingAssistant('pending_assistant', 'Awaiting Assistant'),
   pendingManager('pending_manager', 'Awaiting Manager'),
   pendingDirector('pending_director', 'Awaiting Director'),
@@ -115,6 +118,10 @@ class AppRequest extends Equatable {
     this.toBranchId,
     this.toBranchName,
     this.history = const [],
+    this.participantIds = const [],
+    this.cancelReason,
+    this.joinsGroup = false,
+    this.holdSessionId,
   });
 
   final String id;
@@ -153,6 +160,31 @@ class AppRequest extends Equatable {
   final String? toBranchName;
 
   final List<RequestEvent> history;
+
+  /// Everyone involved in the cycle (requester, trainers, approvers). Used to
+  /// show the request and its history to all of them.
+  final List<String> participantIds;
+
+  /// Why the request was cancelled / rejected (shown to the member).
+  final String? cancelReason;
+
+  /// Off-day: the member joins an existing group at the cover trainer's hour.
+  final bool joinsGroup;
+
+  /// Off-day: session doc holding the cover trainer's hour while pending.
+  final String? holdSessionId;
+
+  /// Who has to act now, for "waiting on" labels.
+  String get holderLabel => switch (status) {
+    RequestStatus.pendingTrainer => trainerName ?? 'Trainer',
+    RequestStatus.pendingMember => clientName ?? 'Member',
+    RequestStatus.pendingCover => coverTrainerName ?? 'Cover trainer',
+    RequestStatus.pendingAssistant => 'Assistant',
+    RequestStatus.pendingManager =>
+      type == RequestType.offDayBooking ? 'Manager / Assistant' : 'Manager',
+    RequestStatus.pendingDirector => 'Director',
+    _ => '',
+  };
 
   String get title => switch (type) {
     RequestType.offDayBooking => '${clientName ?? 'Member'} · off-day session',
@@ -209,6 +241,10 @@ class AppRequest extends Equatable {
                 .map((e) => RequestEvent.fromMap(Map<String, dynamic>.from(e)))
                 .toList()
           : const [],
+      participantIds: FsX.strList(m['participantIds']),
+      cancelReason: FsX.strOrNull(m['cancelReason']),
+      joinsGroup: FsX.boolean(m['joinsGroup']),
+      holdSessionId: FsX.strOrNull(m['holdSessionId']),
     );
   }
 
@@ -240,8 +276,22 @@ class AppRequest extends Equatable {
     'toBranchId': toBranchId,
     'toBranchName': toBranchName,
     'history': history.map((e) => e.toMap()).toList(),
+    'participantIds': participantIds,
+    'cancelReason': cancelReason,
+    'joinsGroup': joinsGroup,
+    'holdSessionId': holdSessionId,
   });
 
   @override
-  List<Object?> get props => [id, type, status, history, coverTrainerId];
+  List<Object?> get props => [
+    id,
+    type,
+    status,
+    history,
+    coverTrainerId,
+    cancelReason,
+    joinsGroup,
+    holdSessionId,
+    participantIds,
+  ];
 }

@@ -65,9 +65,11 @@ class MemberBookingScreen extends StatelessWidget {
                 isOff: (d) => trainer?.isOffOn(d, DateX.dayKey(d)) ?? false,
                 dotCount: (d) {
                   final key = DateX.dayKey(d);
-                  return state.sessions
-                      .where((s) => s.dayKey == key && s.clientIds.contains(state.client?.id))
-                      .length;
+                  final mine = state.mySessions.where(
+                    (s) => s.dayKey == key && s.isActive && s.clientIds.contains(state.client?.id),
+                  );
+                  final requested = state.pendingRequests.where((r) => r.dayKey == key);
+                  return mine.length + requested.length;
                 },
               ),
             ),
@@ -101,6 +103,8 @@ class MemberBookingScreen extends StatelessWidget {
                   final slot = state.slots[i];
                   return HourSlotTile(
                     slot: slot,
+                    ownTrainerId: trainer?.uid,
+                    clientId: state.client?.id,
                     busy: state.busyHour == slot.hour,
                     onTap: _tapHandler(context, state, slot),
                   ).hudIn(i);
@@ -122,6 +126,14 @@ class MemberBookingScreen extends StatelessWidget {
       case SlotState.groupOpen:
         return () => _showBookSheet(context, cubit, state, slot, client);
       case SlotState.mine:
+        final held = slot.session!;
+        if (held.isPendingFor(client.id)) {
+          return () => showHudSnack(
+            context,
+            'Waiting for final approval with ${held.trainerName ?? 'the cover trainer'}. '
+            'You can cancel it from Requests.',
+          );
+        }
         return () async {
           final ok = await confirmHud(
             context,
@@ -134,6 +146,11 @@ class MemberBookingScreen extends StatelessWidget {
         };
       case SlotState.offDay:
         return () => _showOffDaySheet(context, cubit, state, slot, client);
+      case SlotState.requested:
+        return () => showHudSnack(
+          context,
+          'Your request for this hour is in progress. Track it in Requests.',
+        );
       case SlotState.taken:
       case SlotState.past:
         return null;

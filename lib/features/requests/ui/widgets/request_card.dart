@@ -7,8 +7,10 @@ import '../../../../core/utils/date_x.dart';
 import '../../../../core/widgets/hud_card.dart';
 import '../../../../core/widgets/hud_common.dart';
 import '../../data/models/app_request.dart';
+import '../../data/models/request_policy.dart';
 
-/// Request with its approval chain timeline and actions.
+/// Request with its stage stepper, "waiting on" holder, cancel reason,
+/// full timeline and actions.
 class RequestCard extends StatefulWidget {
   const RequestCard({
     super.key,
@@ -16,6 +18,8 @@ class RequestCard extends StatefulWidget {
     this.canAct = false,
     this.canCancel = false,
     this.busy = false,
+    this.approveLabel = 'APPROVE',
+    this.rejectLabel = 'DECLINE',
     this.onApprove,
     this.onReject,
     this.onCancel,
@@ -25,6 +29,8 @@ class RequestCard extends StatefulWidget {
   final bool canAct;
   final bool canCancel;
   final bool busy;
+  final String approveLabel;
+  final String rejectLabel;
   final VoidCallback? onApprove;
   final VoidCallback? onReject;
   final VoidCallback? onCancel;
@@ -52,6 +58,9 @@ class _RequestCardState extends State<RequestCard> {
   @override
   Widget build(BuildContext context) {
     final r = widget.request;
+    final closedWithReason =
+        (r.status == RequestStatus.cancelled || r.status == RequestStatus.rejected) &&
+        r.cancelReason != null;
     return HudCard(
       highlighted: widget.canAct,
       onTap: () => setState(() => _expanded = !_expanded),
@@ -60,7 +69,7 @@ class _RequestCardState extends State<RequestCard> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: EdgeInsets.all(14.r),
+            padding: EdgeInsets.fromLTRB(14.w, 14.h, 14.w, 8.h),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -90,7 +99,8 @@ class _RequestCardState extends State<RequestCard> {
                         SizedBox(height: 2.h),
                         Text(
                           'Coach: ${r.trainerName ?? '-'}'
-                          '${r.coverTrainerName != null ? ' · Cover: ${r.coverTrainerName}' : ''}',
+                          '${r.coverTrainerName != null ? ' · Cover: ${r.coverTrainerName}' : ''}'
+                          '${r.joinsGroup ? ' · joins group' : ''}',
                           style: AppTypography.caption,
                         ),
                       ],
@@ -106,11 +116,65 @@ class _RequestCardState extends State<RequestCard> {
               ],
             ),
           ),
+          Padding(
+            padding: EdgeInsets.fromLTRB(14.w, 4.h, 14.w, 10.h),
+            child: _StageStepper(request: r, color: _statusColor),
+          ),
+          if (r.status.isPending)
+            Padding(
+              padding: EdgeInsets.fromLTRB(14.w, 0, 14.w, 10.h),
+              child: Row(
+                children: [
+                  const Icon(Icons.hourglass_top_rounded, size: 16, color: AppColors.warning),
+                  SizedBox(width: 6.w),
+                  Flexible(
+                    child: Text(
+                      widget.canAct ? 'Waiting on you' : 'Waiting on: ${r.holderLabel}',
+                      style: AppTypography.label.copyWith(color: AppColors.warning),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          if (closedWithReason)
+            Container(
+              margin: EdgeInsets.fromLTRB(14.w, 0, 14.w, 10.h),
+              padding: EdgeInsets.all(10.r),
+              decoration: BoxDecoration(
+                color: _statusColor.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(8.r),
+                border: Border.all(color: _statusColor.withValues(alpha: 0.4)),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Icons.info_outline_rounded, size: 16, color: _statusColor),
+                  SizedBox(width: 8.w),
+                  Expanded(child: Text(r.cancelReason!, style: AppTypography.bodyMedium)),
+                ],
+              ),
+            ),
           if (r.reason != null && r.reason!.isNotEmpty)
             Padding(
-              padding: EdgeInsets.fromLTRB(64.w, 0, 14.w, 10.h),
+              padding: EdgeInsets.fromLTRB(14.w, 0, 14.w, 10.h),
               child: Text('“${r.reason}”', style: AppTypography.bodyMedium),
             ),
+          Padding(
+            padding: EdgeInsets.fromLTRB(14.w, 0, 14.w, 8.h),
+            child: Row(
+              children: [
+                Text(
+                  _expanded ? 'HIDE HISTORY' : 'HISTORY (${r.history.length})',
+                  style: AppTypography.hudLabel.copyWith(color: AppColors.primary),
+                ),
+                Icon(
+                  _expanded ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+                  color: AppColors.primary,
+                  size: 18,
+                ),
+              ],
+            ),
+          ),
           AnimatedCrossFade(
             duration: const Duration(milliseconds: 220),
             crossFadeState: _expanded ? CrossFadeState.showSecond : CrossFadeState.showFirst,
@@ -145,12 +209,15 @@ class _RequestCardState extends State<RequestCard> {
                       child: TextButton(
                         onPressed: widget.onReject,
                         style: TextButton.styleFrom(foregroundColor: AppColors.danger),
-                        child: const Text('DECLINE'),
+                        child: Text(widget.rejectLabel),
                       ),
                     ),
                     Container(width: 1, height: 36.h, color: AppColors.border),
                     Expanded(
-                      child: TextButton(onPressed: widget.onApprove, child: const Text('APPROVE')),
+                      child: TextButton(
+                        onPressed: widget.onApprove,
+                        child: Text(widget.approveLabel),
+                      ),
                     ),
                   ],
                 ],
@@ -158,6 +225,106 @@ class _RequestCardState extends State<RequestCard> {
           ],
         ],
       ),
+    );
+  }
+}
+
+/// Horizontal progress of the approval chain.
+class _StageStepper extends StatelessWidget {
+  const _StageStepper({required this.request, required this.color});
+
+  final AppRequest request;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final stages = RequestPolicy.stages(request);
+    final approved = request.status == RequestStatus.approved;
+    final closed = !request.status.isPending && !approved;
+    final current = RequestPolicy.stageIndex(request);
+    // Closed requests stop at the last stage that acted on them.
+    final reached = closed
+        ? (request.history.length - 1).clamp(0, stages.length - 2)
+        : current.clamp(0, stages.length - 1);
+
+    return Row(
+      children: [
+        for (var i = 0; i < stages.length; i++)
+          Expanded(
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Container(
+                        height: 2,
+                        color: i == 0
+                            ? Colors.transparent
+                            : (i <= reached ? color : AppColors.borderBright),
+                      ),
+                    ),
+                    _Dot(
+                      done: approved || i < reached,
+                      active: request.status.isPending && i == reached,
+                      failed: closed && i == reached,
+                      color: color,
+                    ),
+                    Expanded(
+                      child: Container(
+                        height: 2,
+                        color: i == stages.length - 1
+                            ? Colors.transparent
+                            : (i < reached ? color : AppColors.borderBright),
+                      ),
+                    ),
+                  ],
+                ),
+                SizedBox(height: 4.h),
+                Text(
+                  stages[i].toUpperCase(),
+                  style: AppTypography.hudLabel.copyWith(
+                    fontSize: 8.5,
+                    color: i <= reached ? AppColors.textPrimary : AppColors.textHint,
+                  ),
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.fade,
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _Dot extends StatelessWidget {
+  const _Dot({required this.done, required this.active, required this.failed, required this.color});
+
+  final bool done;
+  final bool active;
+  final bool failed;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 16,
+      height: 16,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: done || failed ? color : AppColors.surfaceHigh,
+        border: Border.all(
+          color: done || active || failed ? color : AppColors.borderBright,
+          width: 2,
+        ),
+        boxShadow: active ? [BoxShadow(color: color.withValues(alpha: 0.6), blurRadius: 8)] : null,
+      ),
+      child: done
+          ? const Icon(Icons.check_rounded, size: 10, color: AppColors.onPrimary)
+          : failed
+          ? const Icon(Icons.close_rounded, size: 10, color: AppColors.onPrimary)
+          : null,
     );
   }
 }

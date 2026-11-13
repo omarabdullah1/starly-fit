@@ -8,6 +8,7 @@ import '../../../core/utils/view_status.dart';
 import '../../auth/data/models/app_user.dart';
 import '../../clients/data/models/client.dart';
 import '../../clients/data/repositories/clients_repository.dart';
+import '../../requests/data/models/app_request.dart';
 import '../../requests/data/repositories/requests_repository.dart';
 import '../../team/data/repositories/team_repository.dart';
 import '../data/models/slot_planner.dart';
@@ -45,6 +46,26 @@ class MemberBookingCubit extends Cubit<MemberBookingState> {
         emit(state.copyWith(client: c));
         if (c != null && trainerChanged) _watchTrainer(c.trainerId);
       }, onError: _onError),
+    );
+    // Spots the member holds with any trainer (incl. off-day covers).
+    _subs.add(
+      booking.watchClientSessions(clientId).listen((s) {
+        emit(state.copyWith(mySessions: s));
+        _replan();
+      }, onError: (_) {}),
+    );
+    // Off-day requests in progress, shown as "requested" hours.
+    _subs.add(
+      requests.watchFor(member).listen((r) {
+        emit(
+          state.copyWith(
+            pendingRequests: r
+                .where((x) => x.type == RequestType.offDayBooking && x.status.isPending)
+                .toList(),
+          ),
+        );
+        _replan();
+      }, onError: (_) {}),
     );
   }
 
@@ -88,6 +109,11 @@ class MemberBookingCubit extends Cubit<MemberBookingState> {
           day: state.selectedDay,
           sessions: state.sessions,
           clientId: client.id,
+          mySessions: state.mySessions,
+          requestedHours: {
+            for (final r in state.pendingRequests)
+              if (r.dayKey == DateX.dayKey(state.selectedDay) && r.hour != null) r.hour!,
+          },
         ),
       ),
     );

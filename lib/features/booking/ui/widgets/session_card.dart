@@ -55,6 +55,14 @@ class SessionCard extends StatelessWidget {
                 const HudBadge(text: 'Cover', color: AppColors.warning),
                 SizedBox(width: 6.w),
               ],
+              if (session.isPending) ...[
+                const HudBadge(
+                  text: 'Pending',
+                  color: AppColors.warning,
+                  icon: Icons.hourglass_top_rounded,
+                ),
+                SizedBox(width: 6.w),
+              ],
               HudBadge(
                 text: isGroup ? 'Group ${session.clientIds.length}/${session.capacity}' : '1:1',
                 color: isGroup ? AppColors.violet : AppColors.primary,
@@ -68,13 +76,25 @@ class SessionCard extends StatelessWidget {
           SizedBox(height: 10.h),
           for (final id in session.clientIds)
             _MemberRow(
-              name: session.clientNames[id] ?? 'Member',
+              name:
+                  '${session.clientNames[id] ?? 'Member'}'
+                  '${session.pendingClientIds.contains(id) ? ' · awaiting approval' : ''}',
               attended: session.attendedIds.contains(id),
               onOpen: () => context.push(AppRoutes.clientDetails(id)),
               onNote: () => _addNote(context, id),
-              onRemove: _done || started ? null : () => _confirmRemove(context, id),
+              onRemove: _done || started || session.pendingClientIds.contains(id)
+                  ? null
+                  : () => _confirmRemove(context, id),
             ),
-          if (!_done) ...[
+          if (session.isPending)
+            Padding(
+              padding: EdgeInsets.only(top: 6.h),
+              child: Text(
+                "Off-day cover held for the member. Waiting for the manager's final approval.",
+                style: AppTypography.caption.copyWith(color: AppColors.warning),
+              ),
+            )
+          else if (!_done) ...[
             SizedBox(height: 8.h),
             NeonButton(
               label: started ? 'Complete session' : 'Complete (early)',

@@ -27,7 +27,7 @@ abstract class MemberHomeState with _$MemberHomeState {
         .where(
           (s) =>
               s.isActive &&
-              s.status == SessionStatus.booked &&
+              (s.status == SessionStatus.booked || s.status == SessionStatus.pending) &&
               s.startAt.add(const Duration(hours: 1)).isAfter(now),
         )
         .toList()

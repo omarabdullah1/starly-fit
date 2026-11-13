@@ -1,10 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:gymanagy/core/utils/body_math.dart';
-import 'package:gymanagy/core/utils/pin_generator.dart';
-import 'package:gymanagy/features/auth/data/models/app_user.dart';
-import 'package:gymanagy/features/auth/data/models/user_role.dart';
-import 'package:gymanagy/features/requests/data/models/app_request.dart';
-import 'package:gymanagy/features/requests/data/models/request_policy.dart';
+import 'package:starly_fit/core/utils/body_math.dart';
+import 'package:starly_fit/core/utils/pin_generator.dart';
+import 'package:starly_fit/features/auth/data/models/app_user.dart';
+import 'package:starly_fit/features/auth/data/models/user_role.dart';
+import 'package:starly_fit/features/requests/data/models/app_request.dart';
+import 'package:starly_fit/features/requests/data/models/request_policy.dart';
 
 void main() {
   AppRequest offDay(RequestStatus status) => AppRequest(
@@ -32,20 +32,48 @@ void main() {
   const otherManager =
       AppUser(uid: 'm2', role: UserRole.fitnessManager, name: 'M2', branchId: 'b2');
 
-  test('off-day chain: trainer -> assistant -> manager', () {
+  test('off-day chain: trainer -> cover -> manager (or permitted assistant)', () {
+    const cover = AppUser(uid: 'c1', role: UserRole.trainer, name: 'C', branchId: 'b1');
     final r = offDay(RequestStatus.pendingTrainer);
     expect(RequestPolicy.canAct(r, trainer), isTrue);
     expect(RequestPolicy.canAct(r, assistant), isFalse);
-    expect(RequestPolicy.next(r, trainer, approve: true), RequestStatus.pendingAssistant);
+    expect(RequestPolicy.next(r, trainer, approve: true), RequestStatus.pendingCover);
+    expect(RequestPolicy.next(r, trainer, approve: false), RequestStatus.rejected);
 
-    final r2 = offDay(RequestStatus.pendingAssistant);
-    expect(RequestPolicy.next(r2, assistant, approve: true), RequestStatus.pendingManager);
-    expect(RequestPolicy.next(r2, fullAssistant, approve: true), RequestStatus.approved);
+    final rc = AppRequest(
+      id: 'r2',
+      type: RequestType.offDayBooking,
+      status: RequestStatus.pendingCover,
+      branchId: 'b1',
+      createdById: 'member',
+      createdByName: 'Member',
+      createdByRole: 'client',
+      createdAt: DateTime(2030),
+      trainerId: 't1',
+      coverTrainerId: 'c1',
+    );
+    expect(RequestPolicy.canAct(rc, cover), isTrue);
+    expect(RequestPolicy.canAct(rc, trainer), isFalse);
+    expect(RequestPolicy.next(rc, cover, approve: true), RequestStatus.pendingManager);
+    // Cover declines -> back to the trainer to pick someone else.
+    expect(RequestPolicy.next(rc, cover, approve: false), RequestStatus.pendingTrainer);
 
-    final r3 = offDay(RequestStatus.pendingManager);
-    expect(RequestPolicy.canAct(r3, manager), isTrue);
-    expect(RequestPolicy.canAct(r3, otherManager), isFalse);
-    expect(RequestPolicy.next(r3, manager, approve: false), RequestStatus.rejected);
+    final rm = offDay(RequestStatus.pendingManager);
+    expect(RequestPolicy.canAct(rm, manager), isTrue);
+    expect(RequestPolicy.canAct(rm, otherManager), isFalse);
+    expect(RequestPolicy.canAct(rm, assistant), isFalse);
+    expect(RequestPolicy.canAct(rm, fullAssistant), isTrue);
+    expect(RequestPolicy.next(rm, manager, approve: true), RequestStatus.approved);
+    expect(RequestPolicy.next(rm, manager, approve: false), RequestStatus.rejected);
+  });
+
+  test('member confirms or declines joining a group', () {
+    const member = AppUser(uid: 'member', role: UserRole.client, name: 'Mem');
+    final r = offDay(RequestStatus.pendingMember);
+    expect(RequestPolicy.canAct(r, member), isTrue);
+    expect(RequestPolicy.canAct(r, trainer), isFalse);
+    expect(RequestPolicy.next(r, member, approve: true), RequestStatus.pendingCover);
+    expect(RequestPolicy.next(r, member, approve: false), RequestStatus.cancelled);
   });
 
   test('leave entry stage depends on role', () {

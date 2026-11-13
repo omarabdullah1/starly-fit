@@ -11,7 +11,7 @@ import 'package:firebase_core/firebase_core.dart';
 /// using the Admin SDK (requires the Blaze plan). The repository contracts
 /// stay the same.
 class SecondaryAuth {
-  static const _appName = 'gymanagy-secondary';
+  static const _appName = 'starly-fit-secondary';
 
   FirebaseApp? _app;
 

@@ -36,4 +36,53 @@ abstract final class StreamX {
     );
     return controller.stream;
   }
+
+  /// Emits the latest list of every source once all have emitted. A source
+  /// that errors (e.g. a query the security rules reject) counts as empty
+  /// instead of breaking the whole combined view; if every source fails the
+  /// first error is forwarded.
+  static Stream<List<List<T>>> combineAll<T>(List<Stream<List<T>>> sources) {
+    late StreamController<List<List<T>>> controller;
+    final subs = <StreamSubscription<List<T>>>[];
+    final latest = List<List<T>?>.filled(sources.length, null);
+    final failed = List<bool>.filled(sources.length, false);
+    Object? firstError;
+
+    void emit() {
+      if (latest.any((v) => v == null)) return;
+      if (failed.every((f) => f) && firstError != null) {
+        controller.addError(firstError!);
+        return;
+      }
+      controller.add([for (final v in latest) v!]);
+    }
+
+    controller = StreamController<List<List<T>>>(
+      onListen: () {
+        for (var i = 0; i < sources.length; i++) {
+          subs.add(
+            sources[i].listen(
+              (v) {
+                latest[i] = v;
+                failed[i] = false;
+                emit();
+              },
+              onError: (Object e) {
+                firstError ??= e;
+                failed[i] = true;
+                latest[i] = <T>[];
+                emit();
+              },
+            ),
+          );
+        }
+      },
+      onCancel: () async {
+        for (final s in subs) {
+          await s.cancel();
+        }
+      },
+    );
+    return controller.stream;
+  }
 }

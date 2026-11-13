@@ -6,6 +6,8 @@ import '../../../../core/utils/date_x.dart';
 import '../../../clients/data/models/client.dart';
 
 enum SessionStatus {
+  /// Held for an off-day request awaiting final approval (blocks the hour).
+  pending('pending'),
   booked('booked'),
   completed('completed'),
   cancelled('cancelled');
@@ -36,6 +38,7 @@ class TrainingSession extends Equatable {
     this.status = SessionStatus.booked,
     this.originalTrainerId,
     this.requestId,
+    this.pendingClientIds = const [],
   });
 
   final String id;
@@ -55,6 +58,13 @@ class TrainingSession extends Equatable {
 
   /// Approval request that created this session (off-day bookings).
   final String? requestId;
+
+  /// Members whose spot is held for a pending off-day request.
+  final List<String> pendingClientIds;
+
+  bool get isPending => status == SessionStatus.pending;
+
+  bool isPendingFor(String clientId) => isPending || pendingClientIds.contains(clientId);
 
   int get capacity => type.capacity;
   int get spotsLeft => capacity - clientIds.length;
@@ -84,6 +94,7 @@ class TrainingSession extends Equatable {
       status: SessionStatus.fromKey(m['status'] as String?),
       originalTrainerId: FsX.strOrNull(m['originalTrainerId']),
       requestId: FsX.strOrNull(m['requestId']),
+      pendingClientIds: FsX.strList(m['pendingClientIds']),
     );
   }
 
@@ -102,6 +113,7 @@ class TrainingSession extends Equatable {
     'status': status.key,
     'originalTrainerId': originalTrainerId,
     'requestId': requestId,
+    'pendingClientIds': pendingClientIds,
   };
 
   @override
@@ -114,6 +126,7 @@ class TrainingSession extends Equatable {
     clientIds,
     clientNames,
     attendedIds,
+    pendingClientIds,
     status,
     originalTrainerId,
   ];

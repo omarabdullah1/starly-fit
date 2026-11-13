@@ -1,11 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:gymanagy/core/utils/date_x.dart';
-import 'package:gymanagy/features/auth/data/models/app_user.dart';
-import 'package:gymanagy/features/auth/data/models/user_role.dart';
-import 'package:gymanagy/features/booking/data/models/hour_slot.dart';
-import 'package:gymanagy/features/booking/data/models/slot_planner.dart';
-import 'package:gymanagy/features/booking/data/models/training_session.dart';
-import 'package:gymanagy/features/clients/data/models/client.dart';
+import 'package:starly_fit/core/utils/date_x.dart';
+import 'package:starly_fit/features/auth/data/models/app_user.dart';
+import 'package:starly_fit/features/auth/data/models/user_role.dart';
+import 'package:starly_fit/features/booking/data/models/hour_slot.dart';
+import 'package:starly_fit/features/booking/data/models/slot_planner.dart';
+import 'package:starly_fit/features/booking/data/models/training_session.dart';
+import 'package:starly_fit/features/clients/data/models/client.dart';
 
 void main() {
   // Monday 2030-01-07, trainer works Mon-Fri 9..13.
@@ -71,5 +71,35 @@ void main() {
       sessions: const [],
     );
     expect(slots.every((s) => s.state == SlotState.offDay), isTrue);
+  });
+
+  test('cover session and pending request show on the member calendar', () {
+    final saturday = DateTime(2030, 1, 12);
+    final coverSession = TrainingSession(
+      id: 'c',
+      trainerId: 'cover',
+      branchId: 'b1',
+      dayKey: DateX.dayKey(saturday),
+      hour: 10,
+      type: TrainingType.oneToOne,
+      clientIds: const ['me'],
+      status: SessionStatus.pending,
+      pendingClientIds: const ['me'],
+    );
+    final slots = SlotPlanner.plan(
+      trainer: trainer,
+      day: saturday,
+      now: now,
+      clientId: 'me',
+      sessions: const [],
+      mySessions: [coverSession],
+      requestedHours: {11},
+    );
+    final at10 = slots.firstWhere((s) => s.hour == 10);
+    expect(at10.state, SlotState.mine);
+    expect(at10.isCover('t1'), isTrue);
+    expect(at10.session!.isPendingFor('me'), isTrue);
+    expect(slots.firstWhere((s) => s.hour == 11).state, SlotState.requested);
+    expect(slots.firstWhere((s) => s.hour == 9).state, SlotState.offDay);
   });
 }

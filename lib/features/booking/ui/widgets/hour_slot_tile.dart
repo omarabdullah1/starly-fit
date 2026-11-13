@@ -9,11 +9,24 @@ import '../../data/models/hour_slot.dart';
 
 /// One hour box in the member calendar grid.
 class HourSlotTile extends StatelessWidget {
-  const HourSlotTile({super.key, required this.slot, required this.onTap, this.busy = false});
+  const HourSlotTile({
+    super.key,
+    required this.slot,
+    required this.onTap,
+    this.busy = false,
+    this.ownTrainerId,
+    this.clientId,
+  });
 
   final HourSlot slot;
   final VoidCallback? onTap;
   final bool busy;
+
+  /// Member's assigned trainer, to label off-day cover sessions.
+  final String? ownTrainerId;
+
+  /// Member viewing the calendar, to label held (pending) spots.
+  final String? clientId;
 
   @override
   Widget build(BuildContext context) {
@@ -32,7 +45,11 @@ class HourSlotTile extends StatelessWidget {
       ),
       SlotState.past => (AppColors.textHint, 'PAST', Icons.history_rounded),
       SlotState.offDay => (AppColors.warning, 'REQUEST', Icons.outgoing_mail),
+      SlotState.requested => (AppColors.warning, 'REQUESTED', Icons.hourglass_top_rounded),
     };
+    final session = slot.session;
+    final pending = session != null && clientId != null && session.isPendingFor(clientId!);
+    final cover = ownTrainerId != null && slot.isCover(ownTrainerId!);
     final enabled = onTap != null && !busy;
     final dim = slot.state == SlotState.taken || slot.state == SlotState.past;
 
@@ -99,7 +116,8 @@ class HourSlotTile extends StatelessWidget {
                   ),
                 Text(
                   slot.state == SlotState.mine && slot.type != null
-                      ? 'BOOKED · ${slot.type!.short}'
+                      ? '${pending ? 'PENDING' : 'BOOKED'} · ${slot.type!.short}'
+                            '${cover ? ' · COVER' : ''}'
                       : label,
                   style: AppTypography.hudLabel.copyWith(color: color, fontSize: 10),
                   maxLines: 1,

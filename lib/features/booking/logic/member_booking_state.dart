@@ -3,6 +3,7 @@ import 'package:freezed_annotation/freezed_annotation.dart';
 import '../../../core/utils/view_status.dart';
 import '../../auth/data/models/app_user.dart';
 import '../../clients/data/models/client.dart';
+import '../../requests/data/models/app_request.dart';
 import '../data/models/hour_slot.dart';
 import '../data/models/training_session.dart';
 
@@ -17,6 +18,12 @@ abstract class MemberBookingState with _$MemberBookingState {
     required DateTime selectedDay,
     @Default(<DateTime>[]) List<DateTime> days,
     @Default(<TrainingSession>[]) List<TrainingSession> sessions,
+
+    /// Every session the member holds a spot in (any trainer).
+    @Default(<TrainingSession>[]) List<TrainingSession> mySessions,
+
+    /// Off-day requests still in progress.
+    @Default(<AppRequest>[]) List<AppRequest> pendingRequests,
     @Default(<HourSlot>[]) List<HourSlot> slots,
 
     /// Hour currently being booked / cancelled.

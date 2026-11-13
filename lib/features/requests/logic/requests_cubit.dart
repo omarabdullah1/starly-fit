@@ -15,13 +15,19 @@ class RequestsCubit extends Cubit<RequestsState> {
   RequestsCubit(this._repository, {required AppUser viewer})
     : _viewer = viewer,
       super(const RequestsState(status: ViewStatus.loading)) {
-    _sub = _repository
-        .watchFor(viewer)
-        .listen(
-          (r) => emit(state.copyWith(status: ViewStatus.ready, requests: r)),
-          onError: (Object e) =>
-              emit(state.copyWith(status: ViewStatus.failure, error: readableError(e))),
-        );
+    _sub = _repository.watchFor(viewer).listen(
+      (r) {
+        final first = state.status != ViewStatus.ready;
+        emit(state.copyWith(status: ViewStatus.ready, requests: r));
+        // Open on "Ongoing" when nothing needs me, so my own requests
+        // (e.g. a leave waiting on the manager) are visible right away.
+        if (first && actionable.isEmpty && ongoing.isNotEmpty) {
+          emit(state.copyWith(tab: 1));
+        }
+      },
+      onError: (Object e) =>
+          emit(state.copyWith(status: ViewStatus.failure, error: readableError(e))),
+    );
   }
 
   final RequestsRepository _repository;
@@ -34,12 +40,18 @@ class RequestsCubit extends Cubit<RequestsState> {
   List<AppRequest> get actionable =>
       state.requests.where((r) => RequestPolicy.canAct(r, _viewer)).toList();
 
-  List<AppRequest> get mine => state.requests.where((r) => r.createdById == _viewer.uid).toList();
+  /// Still in progress but waiting on someone else (my own leave, a cover
+  /// trainer, a manager...).
+  List<AppRequest> get ongoing =>
+      state.requests.where((r) => r.status.isPending && !RequestPolicy.canAct(r, _viewer)).toList();
+
+  /// Finished requests (approved / rejected / cancelled) with their timeline.
+  List<AppRequest> get history => state.requests.where((r) => !r.status.isPending).toList();
 
   List<AppRequest> get visible => switch (state.tab) {
     0 => actionable,
-    1 => mine,
-    _ => state.requests,
+    1 => ongoing,
+    _ => history,
   };
 
   void setTab(int tab) => emit(state.copyWith(tab: tab));

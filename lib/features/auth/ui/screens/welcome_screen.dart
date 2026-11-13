@@ -57,7 +57,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                   children: [
                     const GymLogo(size: 36),
                     SizedBox(width: 10.w),
-                    Text('GYMANAGY', style: AppTypography.hudTitle),
+                    Text('STARLY FIT', style: AppTypography.hudTitle),
                   ],
                 ).animate().fadeIn(duration: 400.ms),
                 Expanded(

@@ -24,6 +24,9 @@ abstract final class AppRoutes {
   static const String leaderboard = '/leaderboard';
   static const String leave = '/leave';
   static const String breaks = '/breaks';
+  static const String trainerHistory = '/history/trainer/:uid';
+  static const String memberHistory = '/history/member/:id';
+  static const String branchHistory = '/history/branch';
 
   static const authRoutes = {welcome, crewLogin, memberLogin};
 
@@ -32,4 +35,6 @@ abstract final class AppRoutes {
   static String clientMetricPath(String id) => '/clients/$id/metric';
   static String crewDetails(String uid) => '/team/$uid';
   static String schedulePath(String uid) => '/schedule/$uid';
+  static String trainerHistoryPath(String uid) => '/history/trainer/$uid';
+  static String memberHistoryPath(String id) => '/history/member/$id';
 }

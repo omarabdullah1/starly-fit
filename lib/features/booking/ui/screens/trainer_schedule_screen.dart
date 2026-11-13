@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../../core/di/injection.dart';
+import '../../../../core/routing/app_routes.dart';
 import '../../../../core/session/session_store.dart';
+import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../../core/utils/date_x.dart';
 import '../../../../core/utils/view_status.dart';
@@ -41,9 +44,24 @@ class TrainerScheduleScreen extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      'HI. ${trainer?.firstName.toUpperCase() ?? 'COACH'}',
-                      style: AppTypography.hudHeadline,
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'HI. ${trainer?.firstName.toUpperCase() ?? 'COACH'}',
+                            style: AppTypography.hudHeadline,
+                          ),
+                        ),
+                        if (trainer != null)
+                          IconButton(
+                            tooltip: 'My sessions history',
+                            onPressed: () => context.push(
+                              AppRoutes.trainerHistoryPath(trainer.uid),
+                              extra: 'My sessions',
+                            ),
+                            icon: const Icon(Icons.history_rounded, color: AppColors.primary),
+                          ),
+                      ],
                     ),
                     Text(DateX.pretty(DateTime.now()), style: AppTypography.caption),
                     SizedBox(height: 12.h),

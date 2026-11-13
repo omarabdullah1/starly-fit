@@ -12,6 +12,8 @@ import '../../features/clients/ui/screens/client_detail_screen.dart';
 import '../../features/clients/ui/screens/client_form_screen.dart';
 import '../../features/clients/ui/screens/clients_screen.dart';
 import '../../features/clients/ui/screens/metric_form_screen.dart';
+import '../../features/history/logic/session_history_state.dart';
+import '../../features/history/ui/screens/session_history_screen.dart';
 import '../../features/home/ui/screens/crew_shell.dart';
 import '../../features/home/ui/screens/member_shell.dart';
 import '../../features/insights/ui/screens/leaderboard_screen.dart';
@@ -131,6 +133,39 @@ class AppRouter {
       GoRoute(
         path: AppRoutes.leave,
         pageBuilder: (context, state) => _slide(state, const LeaveRequestScreen()),
+      ),
+      GoRoute(
+        path: AppRoutes.trainerHistory,
+        pageBuilder: (context, state) => _slide(
+          state,
+          SessionHistoryScreen(
+            scope: HistoryScope.trainer,
+            targetId: state.pathParameters['uid'],
+            title: state.extra is String ? state.extra as String : 'Sessions',
+          ),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.memberHistory,
+        pageBuilder: (context, state) {
+          final args = state.extra is MemberHistoryArgs ? state.extra as MemberHistoryArgs : null;
+          return _slide(
+            state,
+            SessionHistoryScreen(
+              scope: HistoryScope.member,
+              targetId: state.pathParameters['id'],
+              title: args?.name ?? 'Sessions',
+              ownTrainerId: args?.ownTrainerId,
+            ),
+          );
+        },
+      ),
+      GoRoute(
+        path: AppRoutes.branchHistory,
+        pageBuilder: (context, state) => _slide(
+          state,
+          const SessionHistoryScreen(scope: HistoryScope.branch, title: 'Sessions by trainer'),
+        ),
       ),
       GoRoute(
         path: AppRoutes.breaks,

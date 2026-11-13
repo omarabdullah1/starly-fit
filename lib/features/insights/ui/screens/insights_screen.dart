@@ -37,6 +37,11 @@ class InsightsScreen extends StatelessWidget {
                 children: [
                   Expanded(child: Text('INSIGHTS', style: AppTypography.hudHeadline)),
                   IconButton(
+                    tooltip: 'Sessions by trainer',
+                    onPressed: () => context.push(AppRoutes.branchHistory),
+                    icon: const Icon(Icons.query_stats_rounded, color: AppColors.primary),
+                  ),
+                  IconButton(
                     tooltip: 'Leaderboards',
                     onPressed: () => context.push(AppRoutes.leaderboard),
                     icon: const Icon(Icons.emoji_events_rounded, color: AppColors.gold),

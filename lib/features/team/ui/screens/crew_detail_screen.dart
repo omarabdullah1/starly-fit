@@ -117,6 +117,16 @@ class _CrewDetailView extends StatelessWidget {
                   ],
                 ),
               ),
+              if (user.role.isTrainer) ...[
+                SizedBox(height: 10.h),
+                NeonButton(
+                  label: 'Sessions history',
+                  icon: Icons.history_rounded,
+                  variant: NeonVariant.ghost,
+                  onPressed: () =>
+                      context.push(AppRoutes.trainerHistoryPath(user.uid), extra: user.firstName),
+                ),
+              ],
               if (canEditSchedule && !user.role.isDirector) ...[
                 SizedBox(height: 10.h),
                 NeonButton(

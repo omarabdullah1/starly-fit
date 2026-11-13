@@ -40,6 +40,10 @@ class BookingRepositoryImpl implements BookingRepository {
   }
 
   @override
+  Stream<List<TrainingSession>> watchTrainerSessions(String trainerId) =>
+      _sessions.where('trainerId', isEqualTo: trainerId).snapshots().map(_sorted);
+
+  @override
   Stream<List<TrainingSession>> watchClientSessions(String clientId) =>
       _sessions.where('clientIds', arrayContains: clientId).snapshots().map(_sorted);
 

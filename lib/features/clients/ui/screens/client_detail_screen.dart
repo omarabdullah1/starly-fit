@@ -18,6 +18,7 @@ import '../../../../core/widgets/hud_scaffold.dart';
 import '../../../../core/widgets/hud_toggle.dart';
 import '../../../../core/widgets/level_header.dart';
 import '../../../../core/widgets/neon_button.dart';
+import '../../../history/ui/screens/session_history_screen.dart';
 import '../../data/models/body_metric.dart';
 import '../../data/models/client.dart';
 import '../../logic/client_detail_cubit.dart';
@@ -81,6 +82,17 @@ class _DetailViewState extends State<_DetailView> {
           title: client.name.split(' ').first,
           counter: 'LVL ${client.level}',
           actions: [
+            IconButton(
+              tooltip: 'Sessions history',
+              onPressed: () => context.push(
+                AppRoutes.memberHistoryPath(client.id),
+                extra: MemberHistoryArgs(
+                  name: client.name.split(' ').first,
+                  ownTrainerId: client.trainerId,
+                ),
+              ),
+              icon: const Icon(Icons.history_rounded, color: AppColors.primary),
+            ),
             IconButton(
               tooltip: 'Edit member',
               onPressed: () => context.push(AppRoutes.clientEditPath(client.id), extra: client),

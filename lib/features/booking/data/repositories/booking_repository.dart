@@ -11,6 +11,9 @@ abstract interface class BookingRepository {
   /// The slot of [trainerId] at [dayKey] / [hour], if any.
   Future<TrainingSession?> getSlot(String trainerId, String dayKey, int hour);
 
+  /// Every session of [trainerId] (history).
+  Stream<List<TrainingSession>> watchTrainerSessions(String trainerId);
+
   /// All sessions a member holds a spot in.
   Stream<List<TrainingSession>> watchClientSessions(String clientId);
 

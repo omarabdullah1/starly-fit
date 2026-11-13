@@ -39,6 +39,20 @@ class ProfileScreen extends StatelessWidget {
               'Working days, hours, cover trainers',
               () => context.push(AppRoutes.schedulePath(user.uid)),
             ),
+          if (role.isTrainer)
+            _Action(
+              Icons.history_rounded,
+              'My sessions history',
+              'Sessions, members and counts',
+              () => context.push(AppRoutes.trainerHistoryPath(user.uid), extra: 'My sessions'),
+            ),
+          if (role.canSeeInsights)
+            _Action(
+              Icons.query_stats_rounded,
+              'Sessions by trainer',
+              'Who trained how many members',
+              () => context.push(AppRoutes.branchHistory),
+            ),
           if (role.isCrew && !role.isDirector)
             _Action(
               Icons.beach_access_rounded,

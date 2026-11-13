@@ -19,16 +19,15 @@ void main() {
     schedule: WorkSchedule(days: [1, 2, 3, 4, 5], startHour: 9, endHour: 13),
   );
 
-  TrainingSession session(int hour, TrainingType type, List<String> clients) =>
-      TrainingSession(
-        id: 's$hour',
-        trainerId: 't1',
-        branchId: 'b1',
-        dayKey: dayKey,
-        hour: hour,
-        type: type,
-        clientIds: clients,
-      );
+  TrainingSession session(int hour, TrainingType type, List<String> clients) => TrainingSession(
+    id: 's$hour',
+    trainerId: 't1',
+    branchId: 'b1',
+    dayKey: dayKey,
+    hour: hour,
+    type: type,
+    clientIds: clients,
+  );
 
   test('maps every working hour to the right state', () {
     final slots = SlotPlanner.plan(
@@ -55,7 +54,9 @@ void main() {
       day: day,
       now: now,
       clientId: 'me',
-      sessions: [session(11, TrainingType.group, ['a', 'b', 'c', 'd', 'e'])],
+      sessions: [
+        session(11, TrainingType.group, ['a', 'b', 'c', 'd', 'e']),
+      ],
     );
     expect(slots.firstWhere((s) => s.hour == 11).state, SlotState.taken);
     expect(slots.firstWhere((s) => s.hour == 12).state, SlotState.free);

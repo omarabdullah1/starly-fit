@@ -30,7 +30,7 @@ import '../../features/team/logic/team_cubit.dart';
 import '../firebase/secondary_auth.dart';
 import '../session/session_store.dart';
 
-/// Global service locator wiring for Gymanagy.
+/// Global service locator wiring for Starly Fit.
 final GetIt getIt = GetIt.instance;
 
 abstract final class Injection {

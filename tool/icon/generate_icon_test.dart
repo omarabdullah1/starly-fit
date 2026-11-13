@@ -1,8 +1,8 @@
-// Generates the Gymanagy launcher icon PNGs with dart:ui (no extra tools).
+// Generates the Starly Fit launcher icon PNGs with dart:ui (no extra tools).
 //
 //   flutter test tool/icon/generate_icon_test.dart
 //
-// Concept: a neon "G" (Gymanagy) whose crossbar is a dumbbell (gym), inside
+// Concept: a neon "S" (Starly Fit) whose spine is a dumbbell (gym), inside
 // a 12-hour schedule dial (session booking management), on the navy HUD.
 // Outputs:
 //   assets/icon/icon.png             full icon (iOS + legacy Android)
@@ -63,7 +63,7 @@ void _background(Canvas c) {
   );
 }
 
-/// Clock dial of 12 hour ticks around the G: hourly session scheduling.
+/// Clock dial of 12 hour ticks around the S: hourly session scheduling.
 /// A few ticks glow as "booked hours".
 void _scheduleDial(Canvas c) {
   const inner = 400.0;
@@ -104,60 +104,45 @@ void _mark(Canvas c, {required double scale}) {
   c.scale(scale);
   _scheduleDial(c);
 
-  const r = 300.0; // G radius
-  const stroke = 88.0;
-  final arcRect = Rect.fromCircle(center: Offset.zero, radius: r);
-  const start = -math.pi / 4; // upper right
-  const sweep = -(2 * math.pi - math.pi / 4); // counter-clockwise to 3 o'clock
+  // "S" built from two stacked bowls that meet at the centre.
+  const r = 150.0; // bowl radius
+  const stroke = 84.0;
+  final top = Rect.fromCircle(center: const Offset(0, -r), radius: r);
+  final bottom = Rect.fromCircle(center: const Offset(0, r), radius: r);
+  final path = Path()
+    // Upper-right tip, counter-clockwise over the top to the centre.
+    ..arcTo(top, -math.pi / 6, -(4 * math.pi / 3), true)
+    // Centre, clockwise around the bottom bowl to the lower-left tip.
+    ..arcTo(bottom, -math.pi / 2, 4 * math.pi / 3, false);
 
-  final gradient = const SweepGradient(
-    colors: [_cyanLight, _cyan, _cyanDeep, _cyan, _cyanLight],
-  ).createShader(arcRect);
+  final gradient = const LinearGradient(
+    begin: Alignment.topRight,
+    end: Alignment.bottomLeft,
+    colors: [_cyanLight, _cyan, _cyanDeep, _cyan],
+  ).createShader(const Rect.fromLTRB(-r, -2 * r, r, 2 * r));
 
-  // Glow.
-  c.drawArc(
-    arcRect,
-    start,
-    sweep,
-    false,
-    Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = stroke + 40
-      ..strokeCap = StrokeCap.round
+  Paint tube(double width) => Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = width
+    ..strokeCap = StrokeCap.round
+    ..strokeJoin = StrokeJoin.round;
+
+  // Glow, body, inner highlight (neon tube).
+  c.drawPath(
+    path,
+    tube(stroke + 40)
       ..color = _cyan.withValues(alpha: 0.45)
       ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 40),
   );
-  // G body.
-  c.drawArc(
-    arcRect,
-    start,
-    sweep,
-    false,
-    Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = stroke
-      ..strokeCap = StrokeCap.round
-      ..shader = gradient,
-  );
-  // Inner highlight line for a neon-tube look.
-  c.drawArc(
-    arcRect,
-    start,
-    sweep,
-    false,
-    Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 14
-      ..strokeCap = StrokeCap.round
-      ..color = Colors.white.withValues(alpha: 0.55),
-  );
+  c.drawPath(path, tube(stroke)..shader = gradient);
+  c.drawPath(path, tube(14)..color = Colors.white.withValues(alpha: 0.55));
 
-  _dumbbell(c, from: 20, to: r + stroke / 2 - 6);
+  _dumbbell(c, from: -190, to: 190);
 
   c.restore();
 }
 
-/// Dumbbell forming the G crossbar, along y = 0.
+/// Dumbbell across the S spine, along y = 0.
 void _dumbbell(Canvas c, {required double from, required double to}) {
   final glow = Paint()
     ..color = _cyan.withValues(alpha: 0.5)
@@ -179,7 +164,7 @@ void _dumbbell(Canvas c, {required double from, required double to}) {
 
   // Plates: big inner plates + small outer collars on both sides.
   final mid = (from + to) / 2;
-  const gap = 118.0;
+  const gap = 150.0;
   for (final x in [mid - gap, mid + gap]) {
     final big = RRect.fromRectAndRadius(
       Rect.fromCenter(center: Offset(x, 0), width: 58, height: 200),

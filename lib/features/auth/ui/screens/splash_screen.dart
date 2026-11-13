@@ -42,7 +42,7 @@ class _SplashScreenState extends State<SplashScreen> {
                   .scale(begin: const Offset(0.6, 0.6), duration: 600.ms, curve: Curves.easeOutBack)
                   .fadeIn(),
               SizedBox(height: 20.h),
-              Text('GYMANAGY', style: AppTypography.hudDisplay)
+              Text('STARLY FIT', style: AppTypography.hudDisplay)
                   .animate(delay: 200.ms)
                   .fadeIn(duration: 500.ms)
                   .shimmer(delay: 700.ms, duration: 1200.ms, color: AppColors.primary),

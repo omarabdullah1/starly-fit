@@ -1,10 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:gymanagy/core/utils/body_math.dart';
-import 'package:gymanagy/core/utils/pin_generator.dart';
-import 'package:gymanagy/features/auth/data/models/app_user.dart';
-import 'package:gymanagy/features/auth/data/models/user_role.dart';
-import 'package:gymanagy/features/requests/data/models/app_request.dart';
-import 'package:gymanagy/features/requests/data/models/request_policy.dart';
+import 'package:starly_fit/core/utils/body_math.dart';
+import 'package:starly_fit/core/utils/pin_generator.dart';
+import 'package:starly_fit/features/auth/data/models/app_user.dart';
+import 'package:starly_fit/features/auth/data/models/user_role.dart';
+import 'package:starly_fit/features/requests/data/models/app_request.dart';
+import 'package:starly_fit/features/requests/data/models/request_policy.dart';
 
 void main() {
   AppRequest offDay(RequestStatus status) => AppRequest(

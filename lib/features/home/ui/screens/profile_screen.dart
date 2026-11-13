@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:go_router/go_router.dart';
 
@@ -13,6 +14,9 @@ import '../../../../core/widgets/hud_card.dart';
 import '../../../../core/widgets/hud_common.dart';
 import '../../../../core/widgets/neon_button.dart';
 import '../../../auth/logic/auth_cubit.dart';
+import '../../../clients/data/models/client.dart';
+import '../../logic/member_home_cubit.dart';
+import '../../logic/member_home_state.dart';
 
 /// Shared profile tab for every role with role-specific shortcuts.
 class ProfileScreen extends StatelessWidget {
@@ -80,6 +84,7 @@ class ProfileScreen extends StatelessWidget {
               child: HudBadge(text: role.label, icon: Icons.shield_rounded),
             ),
             SizedBox(height: 18.h),
+            if (!role.isCrew) ...[const _MemberTrainingCard(), SizedBox(height: 12.h)],
             HudCard(
               child: Column(
                 children: [
@@ -195,6 +200,65 @@ class _InfoRow extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Member's training type and coach (from the member record).
+class _MemberTrainingCard extends StatelessWidget {
+  const _MemberTrainingCard();
+
+  @override
+  Widget build(BuildContext context) {
+    return BlocBuilder<MemberHomeCubit, MemberHomeState>(
+      builder: (context, state) {
+        final client = state.client;
+        if (client == null) return const SizedBox.shrink();
+        final group = client.trainingType == TrainingType.group;
+        final color = group ? AppColors.violet : AppColors.primary;
+        return HudCard(
+          highlighted: true,
+          child: Row(
+            children: [
+              Container(
+                width: 46.r,
+                height: 46.r,
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(10.r),
+                  border: Border.all(color: color.withValues(alpha: 0.5)),
+                ),
+                child: Icon(
+                  group ? Icons.groups_rounded : Icons.person_rounded,
+                  color: color,
+                  size: 24.r,
+                ),
+              ),
+              SizedBox(width: 12.w),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('TRAINING TYPE', style: AppTypography.hudLabel),
+                    Text(
+                      client.trainingType.label.toUpperCase(),
+                      style: AppTypography.hudTitle.copyWith(color: color),
+                    ),
+                    Text(
+                      group
+                          ? 'You train in groups of up to ${TrainingType.groupCapacity}.'
+                          : 'Private sessions; you can also join a group hour.',
+                      style: AppTypography.caption,
+                    ),
+                    if (state.trainer != null)
+                      Text('Coach: ${state.trainer!.name}', style: AppTypography.caption),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

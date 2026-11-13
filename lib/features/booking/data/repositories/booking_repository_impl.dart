@@ -32,6 +32,14 @@ class BookingRepositoryImpl implements BookingRepository {
           .map(_sorted);
 
   @override
+  Future<TrainingSession?> getSlot(String trainerId, String dayKey, int hour) async {
+    final snap = await _sessions.doc(FirestorePaths.sessionId(trainerId, dayKey, hour)).get();
+    if (!snap.exists) return null;
+    final s = TrainingSession.fromDoc(snap);
+    return s.isActive ? s : null;
+  }
+
+  @override
   Stream<List<TrainingSession>> watchClientSessions(String clientId) =>
       _sessions.where('clientIds', arrayContains: clientId).snapshots().map(_sorted);
 

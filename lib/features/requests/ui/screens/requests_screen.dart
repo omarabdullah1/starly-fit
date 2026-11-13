@@ -6,11 +6,15 @@ import '../../../../core/di/injection.dart';
 import '../../../../core/session/session_store.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_typography.dart';
+import '../../../../core/utils/date_x.dart';
 import '../../../../core/utils/view_status.dart';
 import '../../../../core/widgets/hud_common.dart';
 import '../../../../core/widgets/hud_toggle.dart';
 import '../../../../core/widgets/neon_button.dart';
 import '../../../auth/data/models/app_user.dart';
+import '../../../booking/data/models/training_session.dart';
+import '../../../booking/data/repositories/booking_repository.dart';
+import '../../../clients/data/models/client.dart';
 import '../../../team/data/repositories/team_repository.dart';
 import '../../data/models/app_request.dart';
 import '../../data/models/request_policy.dart';
@@ -18,7 +22,7 @@ import '../../logic/requests_cubit.dart';
 import '../../logic/requests_state.dart';
 import '../widgets/request_card.dart';
 
-/// Approval inbox: NEEDS ME · MINE · ALL.
+/// Requests for every role: NEEDS ME · ONGOING · HISTORY.
 class RequestsScreen extends StatelessWidget {
   const RequestsScreen({super.key});
 
@@ -46,7 +50,11 @@ class RequestsScreen extends StatelessWidget {
                   Text('REQUESTS', style: AppTypography.hudHeadline),
                   SizedBox(height: 10.h),
                   HudToggle(
-                    options: ['Needs me (${cubit.actionable.length})', 'Mine', 'All'],
+                    options: [
+                      'Needs me (${cubit.actionable.length})',
+                      'Ongoing (${cubit.ongoing.length})',
+                      'History',
+                    ],
                     selected: state.tab,
                     onChanged: cubit.setTab,
                   ),
@@ -61,7 +69,11 @@ class RequestsScreen extends StatelessWidget {
                   : list.isEmpty
                   ? EmptyState(
                       icon: Icons.inbox_outlined,
-                      title: state.tab == 0 ? 'All clear' : 'Nothing here',
+                      title: switch (state.tab) {
+                        0 => 'All clear',
+                        1 => 'Nothing in progress',
+                        _ => 'No history yet',
+                      },
                       message: state.tab == 0 ? 'No requests are waiting for you.' : null,
                     )
                   : ListView.separated(
@@ -70,14 +82,28 @@ class RequestsScreen extends StatelessWidget {
                       separatorBuilder: (_, _) => SizedBox(height: 10.h),
                       itemBuilder: (context, i) {
                         final r = list[i];
+                        final memberStep = r.status == RequestStatus.pendingMember;
                         return RequestCard(
                           request: r,
                           canAct: RequestPolicy.canAct(r, viewer),
                           canCancel: RequestPolicy.canCancel(r, viewer),
                           busy: state.busyId == r.id,
+                          approveLabel: memberStep ? 'JOIN GROUP' : 'APPROVE',
+                          rejectLabel: memberStep ? 'NO THANKS' : 'DECLINE',
                           onApprove: () => _approve(context, cubit, r, viewer),
                           onReject: () => _reject(context, cubit, r),
-                          onCancel: () => cubit.cancel(r),
+                          onCancel: () async {
+                            final ok = await confirmHud(
+                              context,
+                              title: 'Cancel request',
+                              message: r.holdSessionId != null
+                                  ? 'The held hour will be released.'
+                                  : 'Withdraw this request?',
+                              confirm: 'Cancel request',
+                              danger: true,
+                            );
+                            if (ok) await cubit.cancel(r);
+                          },
                         ).hudIn(i);
                       },
                     ),
@@ -88,40 +114,96 @@ class RequestsScreen extends StatelessWidget {
     );
   }
 
+  String _when(AppRequest r) => r.dayKey == null
+      ? ''
+      : '${DateX.pretty(DateX.parseDay(r.dayKey!))} · ${DateX.hourRange(r.hour ?? 0)}';
+
   Future<void> _approve(
     BuildContext context,
     RequestsCubit cubit,
     AppRequest r,
     AppUser viewer,
   ) async {
-    if (r.status == RequestStatus.pendingTrainer) {
-      final cover = await _pickCover(context, viewer);
-      if (cover == null) return;
-      await cubit.decide(r, approve: true, coverTrainer: cover);
-      return;
+    switch (r.status) {
+      case RequestStatus.pendingTrainer:
+        final cover = await _pickCover(context, viewer, r);
+        if (cover == null) return;
+        await cubit.decide(r, approve: true, coverTrainer: cover);
+        return;
+      case RequestStatus.pendingMember:
+        final ok = await confirmHud(
+          context,
+          title: 'Join the group?',
+          message:
+              '${r.coverTrainerName ?? 'The cover trainer'} already has a group at '
+              '${_when(r)}. Join it as a group session?',
+          confirm: 'Join group',
+        );
+        if (ok) await cubit.decide(r, approve: true);
+        return;
+      case RequestStatus.pendingCover:
+        final ok = await confirmHud(
+          context,
+          title: 'Cover this session',
+          message:
+              'You will train ${r.clientName ?? 'the member'} at ${_when(r)}'
+              '${r.joinsGroup ? ' in your group' : ''}. The hour is held for them until the '
+              'manager decides.',
+          confirm: 'Accept',
+        );
+        if (ok) await cubit.decide(r, approve: true);
+        return;
+      default:
+        final finalStep = RequestPolicy.next(r, viewer, approve: true) == RequestStatus.approved;
+        final ok = await confirmHud(
+          context,
+          title: finalStep ? 'Final approval' : 'Approve & forward',
+          message: finalStep
+              ? r.type == RequestType.offDayBooking
+                    ? 'Books ${r.clientName ?? 'the member'} with ${r.coverTrainerName} at ${_when(r)}.'
+                    : 'This completes the request.'
+              : 'The request will move to the next approver.',
+          confirm: 'Approve',
+        );
+        if (ok) await cubit.decide(r, approve: true);
     }
-    final finalStep = RequestPolicy.next(r, viewer, approve: true) == RequestStatus.approved;
-    if (!context.mounted) return;
-    final ok = await confirmHud(
-      context,
-      title: finalStep ? 'Final approval' : 'Approve & forward',
-      message: finalStep
-          ? 'This completes the request${r.type == RequestType.offDayBooking ? ' and books the session with ${r.coverTrainerName}' : ''}.'
-          : 'The request will move to the next approver.',
-      confirm: 'Approve',
-    );
-    if (ok) await cubit.decide(r, approve: true);
   }
 
   Future<void> _reject(BuildContext context, RequestsCubit cubit, AppRequest r) async {
+    if (r.status == RequestStatus.pendingMember) {
+      final ok = await confirmHud(
+        context,
+        title: 'Decline the group',
+        message: 'The request will be cancelled.',
+        confirm: 'Decline',
+        danger: true,
+      );
+      if (ok) await cubit.decide(r, approve: false);
+      return;
+    }
     final note = TextEditingController();
+    final coverStep = r.status == RequestStatus.pendingCover;
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text('DECLINE REQUEST', style: AppTypography.hudTitle),
-        content: TextField(
-          controller: note,
-          decoration: const InputDecoration(hintText: 'Reason (optional)'),
+        title: Text(coverStep ? "CAN'T COVER" : 'DECLINE REQUEST', style: AppTypography.hudTitle),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (coverStep)
+              Padding(
+                padding: EdgeInsets.only(bottom: 10.h),
+                child: Text(
+                  'It goes back to ${r.trainerName ?? 'the trainer'} to pick another cover.',
+                  style: AppTypography.caption,
+                ),
+              ),
+            TextField(
+              controller: note,
+              decoration: const InputDecoration(hintText: 'Reason (shown to the member)'),
+            ),
+          ],
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('BACK')),
@@ -133,22 +215,56 @@ class RequestsScreen extends StatelessWidget {
         ],
       ),
     );
-    if (ok == true) await cubit.decide(r, approve: false, note: note.text);
+    final text = note.text.trim();
     note.dispose();
+    if (ok == true) await cubit.decide(r, approve: false, note: text.isEmpty ? null : text);
   }
 
-  /// Trainer picks who covers the session from their cover list
-  /// (falls back to every trainer in the branch).
-  Future<AppUser?> _pickCover(BuildContext context, AppUser trainer) async {
+  /// Trainer picks who covers the session from their cover list (falls back
+  /// to every trainer in the branch), seeing each one's state at that hour.
+  Future<AppUser?> _pickCover(BuildContext context, AppUser trainer, AppRequest r) async {
     final crew = await getIt<TeamRepository>().fetchCrew(branchId: trainer.branchId);
     final trainers = crew.where((u) => u.role.isTrainer && u.uid != trainer.uid).toList();
     final preferred = trainers.where((t) => trainer.coverTrainerIds.contains(t.uid)).toList();
     final options = preferred.isEmpty ? trainers : preferred;
+    final booking = getIt<BookingRepository>();
+    final slots = <String, TrainingSession?>{};
+    if (r.dayKey != null && r.hour != null) {
+      await Future.wait(
+        options.map((t) async => slots[t.uid] = await booking.getSlot(t.uid, r.dayKey!, r.hour!)),
+      );
+    }
     if (!context.mounted) return null;
     if (options.isEmpty) {
       showHudSnack(context, 'No other trainers in your branch', error: true);
       return null;
     }
+    final memberIsOneToOne = r.sessionType != TrainingType.group.key;
+    final day = r.dayKey == null ? null : DateX.parseDay(r.dayKey!);
+
+    (String, Color, bool) availability(AppUser t) {
+      final s = slots[t.uid];
+      if (s != null && s.clientIds.contains(r.clientId)) {
+        return ('Already booked with this member', AppColors.success, true);
+      }
+      if (s != null && s.type == TrainingType.oneToOne) {
+        return ('Busy · 1:1 session', AppColors.danger, false);
+      }
+      if (s != null && s.isFull) return ('Busy · group full', AppColors.danger, false);
+      if (s != null) {
+        return (
+          'Group ${s.clientIds.length}/${s.capacity}'
+              '${memberIsOneToOne ? ' · member will be asked to join' : ''}',
+          AppColors.violet,
+          true,
+        );
+      }
+      if (day != null && r.dayKey != null && t.isOffOn(day, r.dayKey!)) {
+        return ('Free · also off that day', AppColors.warning, true);
+      }
+      return ('Free', AppColors.success, true);
+    }
+
     AppUser? picked;
     return showModalBottomSheet<AppUser>(
       context: context,
@@ -161,14 +277,12 @@ class RequestsScreen extends StatelessWidget {
             children: [
               Text('CHOOSE COVER', style: AppTypography.hudHeadline),
               Text(
-                preferred.isEmpty
-                    ? 'No cover list set — showing all branch trainers.'
-                    : 'From your cover list.',
+                '${_when(r)} · ${preferred.isEmpty ? 'all branch trainers' : 'your cover list'}',
                 style: AppTypography.caption,
               ),
               SizedBox(height: 12.h),
               ConstrainedBox(
-                constraints: BoxConstraints(maxHeight: 320.h),
+                constraints: BoxConstraints(maxHeight: 340.h),
                 child: RadioGroup<String>(
                   groupValue: picked?.uid,
                   onChanged: (id) =>
@@ -177,17 +291,21 @@ class RequestsScreen extends StatelessWidget {
                     shrinkWrap: true,
                     children: [
                       for (final t in options)
-                        RadioListTile<String>(
-                          value: t.uid,
-                          activeColor: AppColors.primary,
-                          contentPadding: EdgeInsets.zero,
-                          title: Text(t.name, style: AppTypography.body),
-                          subtitle: Text(
-                            t.schedule.days.length == 7
-                                ? 'Works every day'
-                                : 'Shift ${t.schedule.startHour}:00–${t.schedule.endHour}:00',
-                            style: AppTypography.caption,
-                          ),
+                        Builder(
+                          builder: (context) {
+                            final (label, color, ok) = availability(t);
+                            return RadioListTile<String>(
+                              value: t.uid,
+                              enabled: ok,
+                              activeColor: AppColors.primary,
+                              contentPadding: EdgeInsets.zero,
+                              title: Text(t.name, style: AppTypography.body),
+                              subtitle: Text(
+                                label,
+                                style: AppTypography.caption.copyWith(color: color),
+                              ),
+                            );
+                          },
                         ),
                     ],
                   ),
@@ -195,7 +313,7 @@ class RequestsScreen extends StatelessWidget {
               ),
               SizedBox(height: 14.h),
               NeonButton(
-                label: 'Approve with cover',
+                label: 'Send to cover',
                 onPressed: picked == null ? null : () => Navigator.pop(context, picked),
               ),
             ],

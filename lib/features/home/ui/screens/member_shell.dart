@@ -9,11 +9,14 @@ import '../../../../core/widgets/neon_bottom_nav.dart';
 import '../../../booking/logic/member_booking_cubit.dart';
 import '../../../booking/ui/screens/member_booking_screen.dart';
 import '../../../clients/ui/screens/member_progress_screen.dart';
+import '../../../requests/logic/requests_cubit.dart';
+import '../../../requests/logic/requests_state.dart';
+import '../../../requests/ui/screens/requests_screen.dart';
 import '../../logic/member_home_cubit.dart';
 import 'member_lobby_screen.dart';
 import 'profile_screen.dart';
 
-/// Member home: LOBBY · BOOK · PROGRESS · PROFILE.
+/// Member home: LOBBY · BOOK · REQUESTS · PROGRESS · PROFILE.
 class MemberShell extends StatefulWidget {
   const MemberShell({super.key});
 
@@ -34,6 +37,7 @@ class _MemberShellState extends State<MemberShell> {
       providers: [
         BlocProvider(create: (_) => getIt<MemberHomeCubit>(param1: member)),
         BlocProvider(create: (_) => getIt<MemberBookingCubit>(param1: member)),
+        BlocProvider(create: (_) => getIt<RequestsCubit>(param1: member)),
       ],
       child: Scaffold(
         backgroundColor: AppColors.background,
@@ -46,21 +50,29 @@ class _MemberShellState extends State<MemberShell> {
               children: [
                 MemberLobbyScreen(onBook: () => setState(() => _index = 1)),
                 const MemberBookingScreen(),
+                const RequestsScreen(),
                 const MemberProgressScreen(),
                 const ProfileScreen(),
               ],
             ),
           ),
         ),
-        bottomNavigationBar: NeonBottomNav(
-          index: _index,
-          onTap: (i) => setState(() => _index = i),
-          items: const [
-            NeonNavItem(icon: Icons.grid_view_rounded, label: 'Lobby'),
-            NeonNavItem(icon: Icons.calendar_month_rounded, label: 'Book'),
-            NeonNavItem(icon: Icons.insights_rounded, label: 'Progress'),
-            NeonNavItem(icon: Icons.person_rounded, label: 'Profile'),
-          ],
+        bottomNavigationBar: BlocBuilder<RequestsCubit, RequestsState>(
+          builder: (context, _) => NeonBottomNav(
+            index: _index,
+            onTap: (i) => setState(() => _index = i),
+            items: [
+              const NeonNavItem(icon: Icons.grid_view_rounded, label: 'Lobby'),
+              const NeonNavItem(icon: Icons.calendar_month_rounded, label: 'Book'),
+              NeonNavItem(
+                icon: Icons.inbox_rounded,
+                label: 'Requests',
+                badge: context.read<RequestsCubit>().actionable.length,
+              ),
+              const NeonNavItem(icon: Icons.insights_rounded, label: 'Progress'),
+              const NeonNavItem(icon: Icons.person_rounded, label: 'Profile'),
+            ],
+          ),
         ),
       ),
     );

@@ -282,7 +282,8 @@ class _NextSession extends StatelessWidget {
                 SizedBox(height: 4.h),
                 Text(
                   'with ${s.trainerName ?? 'your coach'}'
-                  '${s.originalTrainerId != null ? ' (cover)' : ''}',
+                  '${s.originalTrainerId != null ? ' (cover)' : ''}'
+                  '${s.isPendingFor(state.client!.id) ? ' · awaiting approval' : ''}',
                   style: AppTypography.caption,
                 ),
               ],

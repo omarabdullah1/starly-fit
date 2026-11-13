@@ -8,6 +8,9 @@ abstract interface class BookingRepository {
   /// Sessions of [trainerId] between two day keys (inclusive).
   Stream<List<TrainingSession>> watchTrainerRange(String trainerId, String fromDay, String toDay);
 
+  /// The slot of [trainerId] at [dayKey] / [hour], if any.
+  Future<TrainingSession?> getSlot(String trainerId, String dayKey, int hour);
+
   /// All sessions a member holds a spot in.
   Stream<List<TrainingSession>> watchClientSessions(String clientId);
 

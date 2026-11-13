@@ -1,4 +1,4 @@
-/// Central route names for Gymanagy.
+/// Central route names for Starly Fit.
 abstract final class AppRoutes {
   static const String splash = '/splash';
   static const String welcome = '/welcome';

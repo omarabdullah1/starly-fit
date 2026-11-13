@@ -19,7 +19,7 @@ section() {
   fi
 }
 
-echo "Gymanagy v${version}"
+echo "Starly Fit v${version}"
 echo
 section "New features:" '^feat(\(.+\))?!?:'
 section "Fixes:" '^fix(\(.+\))?!?:'

@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// Gymanagy security rules.
+// Starly Fit security rules.
 // Roles live in users/{uid}.role:
 //   client | trainer | assistant | fitness_manager | fitness_director
 service cloud.firestore {

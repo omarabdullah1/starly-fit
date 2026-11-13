@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-/// Central color palette for the Gymanagy HUD design language
+/// Central color palette for the Starly Fit HUD design language
 /// (dark navy surfaces + neon cyan glow).
 class AppColors {
   AppColors._();

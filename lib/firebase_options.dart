@@ -20,16 +20,16 @@ class DefaultFirebaseOptions {
 
   static const FirebaseOptions ios = FirebaseOptions(
     apiKey: 'AIzaSyAkIny8rCbSHzerLvCNAm8XDkO2AlmgHlw',
-    appId: '1:693636938723:ios:a6aa3eee8cc45dd9d53ed6',
+    appId: '1:693636938723:ios:60443c04d87bb133d53ed6',
     messagingSenderId: '693636938723',
     projectId: 'gymanagy-app',
     storageBucket: 'gymanagy-app.firebasestorage.app',
-    iosBundleId: 'com.starly.gymanagy',
+    iosBundleId: 'com.starly.starlyfit',
   );
 
   static const FirebaseOptions android = FirebaseOptions(
     apiKey: 'AIzaSyDkMFo2_R16UPCY5wfnM5hD9v8wxvNgQJU',
-    appId: '1:693636938723:android:eeaad2cf3114d3f9d53ed6',
+    appId: '1:693636938723:android:ee73ecf9be6f781ed53ed6',
     messagingSenderId: '693636938723',
     projectId: 'gymanagy-app',
     storageBucket: 'gymanagy-app.firebasestorage.app',

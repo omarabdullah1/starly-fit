@@ -1,4 +1,4 @@
-package com.starly.gymanagy
+package com.starly.starlyfit
 
 import io.flutter.embedding.android.FlutterActivity
 

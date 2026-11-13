@@ -1,4 +1,4 @@
-# Gymanagy Agent Guidelines
+# Starly Fit Agent Guidelines
 
 ## Development Workflow
 1. Default base branch is `dev`. `main` is release-only.

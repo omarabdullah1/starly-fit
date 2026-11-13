@@ -29,7 +29,7 @@ void main() async {
 
   final prefs = await SharedPreferences.getInstance();
   Injection.setup(prefs);
-  runApp(const GymanagyApp());
+  runApp(const StarlyFitApp());
 }
 
 /// On Android the google-services plugin already creates the native
@@ -45,8 +45,8 @@ Future<void> _initFirebase() async {
   }
 }
 
-class GymanagyApp extends StatelessWidget {
-  const GymanagyApp({super.key});
+class StarlyFitApp extends StatelessWidget {
+  const StarlyFitApp({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -56,7 +56,7 @@ class GymanagyApp extends StatelessWidget {
       splitScreenMode: true,
       builder: (context, child) {
         return MaterialApp.router(
-          title: 'Gymanagy',
+          title: 'Starly Fit',
           debugShowCheckedModeBanner: false,
           theme: AppTheme.dark,
           darkTheme: AppTheme.dark,

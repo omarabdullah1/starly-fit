@@ -20,7 +20,7 @@ permissions:
   pull-requests: write
 
 env:
-  FIREBASE_ANDROID_APP_ID: 1:693636938723:android:eeaad2cf3114d3f9d53ed6
+  FIREBASE_ANDROID_APP_ID: 1:693636938723:android:ee73ecf9be6f781ed53ed6
   TESTER_GROUPS: testers
 
 jobs:
@@ -98,7 +98,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.version.outputs.name }}
-          name: Gymanagy v${{ steps.version.outputs.full }}
+          name: Starly Fit v${{ steps.version.outputs.full }}
           body_path: release_notes.md
           files: build/app/outputs/flutter-apk/app-release.apk
 

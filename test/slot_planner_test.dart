@@ -1,11 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:gymanagy/core/utils/date_x.dart';
-import 'package:gymanagy/features/auth/data/models/app_user.dart';
-import 'package:gymanagy/features/auth/data/models/user_role.dart';
-import 'package:gymanagy/features/booking/data/models/hour_slot.dart';
-import 'package:gymanagy/features/booking/data/models/slot_planner.dart';
-import 'package:gymanagy/features/booking/data/models/training_session.dart';
-import 'package:gymanagy/features/clients/data/models/client.dart';
+import 'package:starly_fit/core/utils/date_x.dart';
+import 'package:starly_fit/features/auth/data/models/app_user.dart';
+import 'package:starly_fit/features/auth/data/models/user_role.dart';
+import 'package:starly_fit/features/booking/data/models/hour_slot.dart';
+import 'package:starly_fit/features/booking/data/models/slot_planner.dart';
+import 'package:starly_fit/features/booking/data/models/training_session.dart';
+import 'package:starly_fit/features/clients/data/models/client.dart';
 
 void main() {
   // Monday 2030-01-07, trainer works Mon-Fri 9..13.

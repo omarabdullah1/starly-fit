@@ -95,8 +95,10 @@ class _MemberQrJoinViewState extends State<_MemberQrJoinView> {
     setState(() {
       _trainerId = parsed.trainerId;
       _branchId = parsed.branchId;
-      _loadingCoach = true;
+      _trainerName = parsed.trainerName;
+      _loadingCoach = parsed.trainerName == null;
     });
+    if (parsed.trainerName != null) return;
     try {
       final snap = await FirebaseFirestore.instance
           .collection(FirestorePaths.users)

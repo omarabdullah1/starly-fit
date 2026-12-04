@@ -537,7 +537,7 @@ service cloud.firestore {
       // Crew profiles are visible to every signed-in user (members need
       // their coach's schedule); member profiles only to self + crew.
       allow read: if signedIn() &&
-        (request.auth.uid == uid || isCrew() || resource.data.role != 'client');
+        (request.auth.uid == uid || isCrew() || resource == null || resource.data.role != 'client');
 
       allow create: if isValidUser(request.resource.data) && (
         isDirector()
@@ -600,9 +600,11 @@ service cloud.firestore {
         || (signedIn()
             && request.resource.data.authUid == request.auth.uid
             && request.resource.data.subscriptionStatus == 'pending_activation'
-            && request.resource.data.packageSessions == 0
-            && request.resource.data.remainingSessions == 0
-            && request.resource.data.paidAmount == 0
+            && request.resource.data.get('packageSessions', 0) == 0
+            && request.resource.data.get('remainingSessions', 0) == 0
+            && request.resource.data.get('paidAmount', 0) is number
+            && request.resource.data.get('paidAmount', 0) >= 0
+            && request.resource.data.get('paidAmount', 0) <= 0
             && request.resource.data.get('discountPct', 0) == 0
             && request.resource.data.get('xp', 0) == 0
             && request.resource.data.get('sessionsCompleted', 0) == 0)

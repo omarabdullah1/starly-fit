@@ -52,7 +52,11 @@ class ProfileScreen extends StatelessWidget {
                 title: 'My Coach QR',
                 subtitle: 'Have new members scan this code to register under you.',
                 qrWidget: QrImageView(
-                  data: QrPayload.coachJoin(trainerId: user.uid, branchId: user.branchId ?? ''),
+                  data: QrPayload.coachJoin(
+                    trainerId: user.uid,
+                    branchId: user.branchId ?? '',
+                    trainerName: user.name,
+                  ),
                   size: 200,
                 ),
               ),

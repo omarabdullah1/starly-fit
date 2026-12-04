@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:go_router/go_router.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../../../core/di/injection.dart';
 import '../../../../core/routing/app_routes.dart';
@@ -9,12 +10,14 @@ import '../../../../core/session/session_store.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../../core/utils/date_x.dart';
-import '../../../../core/widgets/avatar_stage.dart';
+import '../../../../core/utils/qr_payload.dart';
 import '../../../../core/widgets/hud_card.dart';
 import '../../../../core/widgets/hud_common.dart';
 import '../../../../core/widgets/neon_button.dart';
+import '../../../../core/widgets/qr_scanner_sheet.dart';
 import '../../../auth/logic/auth_cubit.dart';
 import '../../../clients/data/models/client.dart';
+import '../../../requests/data/repositories/requests_repository.dart';
 import '../../logic/member_home_cubit.dart';
 import '../../logic/member_home_state.dart';
 
@@ -32,11 +35,91 @@ class ProfileScreen extends StatelessWidget {
         if (user == null) return const SizedBox.shrink();
         final role = user.role;
         final actions = <_Action>[
+          if (!role.isCrew)
+            _Action(
+              Icons.autorenew_rounded,
+              'Renew subscription',
+              'Choose package & payment method',
+              () => context.push(AppRoutes.renewal),
+            ),
+          if (role.isTrainer)
+            _Action(
+              Icons.qr_code_2_rounded,
+              'My Coach QR',
+              'New members scan to join you',
+              () => showQrDialog(
+                context,
+                title: 'My Coach QR',
+                subtitle: 'Have new members scan this code to register under you.',
+                qrWidget: QrImageView(
+                  data: QrPayload.coachJoin(trainerId: user.uid, branchId: user.branchId ?? ''),
+                  size: 200,
+                ),
+              ),
+            ),
+          if (role.isTrainer)
+            _Action(
+              Icons.qr_code_scanner_rounded,
+              'Scan Member QR',
+              'Activate plan or confirm check-in',
+              () async {
+                final raw = await scanQrCode(
+                  context,
+                  title: 'Scan Member QR',
+                  hint: 'Scan member QR to open profile & activation.',
+                );
+                if (raw == null || !context.mounted) return;
+                final cid = QrPayload.parseMemberPass(raw);
+                if (cid == null) {
+                  showHudSnack(context, 'Invalid member QR code.', error: true);
+                  return;
+                }
+                context.push(AppRoutes.clientDetails(cid));
+              },
+            ),
+          if (role.isTrainer && !user.discount15Unlocked)
+            _Action(
+              Icons.percent_rounded,
+              'Request 15% discount unlock',
+              'Ask the Director for 15% discount tier',
+              () async {
+                final ok = await confirmHud(
+                  context,
+                  title: 'Request 15% Discount',
+                  message: 'Send an unlock request to the Fitness Director?',
+                  confirm: 'Send',
+                );
+                if (!ok) return;
+                final res = await getIt<RequestsRepository>().createDiscountUnlockRequest(
+                  trainer: user,
+                );
+                if (context.mounted) {
+                  res.when(
+                    success: (_) => showHudSnack(context, 'Request sent to Director'),
+                    failure: (e) => showHudSnack(context, e, error: true),
+                  );
+                }
+              },
+            ),
+          if (role.canSeeInsights)
+            _Action(
+              Icons.track_changes_rounded,
+              'Target Board',
+              'Targets, trainer allocation & members',
+              () => context.push(AppRoutes.targets),
+            ),
+          if (role.isDirector)
+            _Action(
+              Icons.payments_rounded,
+              'InstaPay & Package Pricing',
+              'Set InstaPay link & session prices',
+              () => context.push(AppRoutes.directorSettings),
+            ),
           if (role.isTrainer)
             _Action(
               Icons.schedule_rounded,
-              'My schedule & breaks',
-              'Working days, hours, cover trainers',
+              'My schedule & shifts',
+              'Shift window, hours, cover trainers',
               () => context.push(AppRoutes.schedulePath(user.uid)),
             ),
           if (role.isTrainer)
@@ -89,7 +172,7 @@ class ProfileScreen extends StatelessWidget {
             Text('PROFILE', style: AppTypography.hudHeadline),
             SizedBox(height: 4.h),
             Center(
-              child: AvatarStage(gender: user.gender, height: 220.h),
+              child: GymicsCrest(initials: user.initials, size: 112.r),
             ),
             SizedBox(height: 12.h),
             Center(child: Text(user.name, style: AppTypography.hudHeadline)),

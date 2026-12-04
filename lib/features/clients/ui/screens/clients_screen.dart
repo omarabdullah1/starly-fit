@@ -6,12 +6,15 @@ import 'package:go_router/go_router.dart';
 import '../../../../core/di/injection.dart';
 import '../../../../core/routing/app_routes.dart';
 import '../../../../core/session/session_store.dart';
+import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_typography.dart';
+import '../../../../core/utils/qr_payload.dart';
 import '../../../../core/utils/view_status.dart';
 import '../../../../core/widgets/diamond_button.dart';
 import '../../../../core/widgets/hud_common.dart';
 import '../../../../core/widgets/hud_scaffold.dart';
 import '../../../../core/widgets/hud_toggle.dart';
+import '../../../../core/widgets/qr_scanner_sheet.dart';
 import '../../data/models/client.dart';
 import '../../logic/clients_cubit.dart';
 import '../../logic/clients_state.dart';
@@ -65,6 +68,29 @@ class _ClientsView extends StatelessWidget {
                             Text('MEMBERS', style: AppTypography.hudHeadline),
                             SizedBox(width: 10.w),
                             HudCounter(text: '${state.clients.length}'),
+                            const Spacer(),
+                            if (canAdd)
+                              IconButton(
+                                tooltip: 'Scan Member QR',
+                                onPressed: () async {
+                                  final raw = await scanQrCode(
+                                    context,
+                                    title: 'Scan Member QR',
+                                    hint: 'Scan member QR to activate plan or confirm check-in.',
+                                  );
+                                  if (raw == null || !context.mounted) return;
+                                  final cid = QrPayload.parseMemberPass(raw);
+                                  if (cid == null) {
+                                    showHudSnack(context, 'Invalid member QR code.', error: true);
+                                    return;
+                                  }
+                                  context.push(AppRoutes.clientDetails(cid));
+                                },
+                                icon: const Icon(
+                                  Icons.qr_code_scanner_rounded,
+                                  color: AppColors.primary,
+                                ),
+                              ),
                           ],
                         ),
                         SizedBox(height: 12.h),

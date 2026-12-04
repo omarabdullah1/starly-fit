@@ -24,6 +24,27 @@ enum TrainingType {
       key == TrainingType.group.key ? TrainingType.group : TrainingType.oneToOne;
 }
 
+/// Lifecycle state of a member's training subscription.
+enum SubscriptionStatus {
+  pendingActivation('pending_activation', 'Pending Activation'),
+  active('active', 'Active'),
+  expired('expired', 'Expired');
+
+  const SubscriptionStatus(this.key, this.label);
+
+  final String key;
+  final String label;
+
+  bool get isPending => this == SubscriptionStatus.pendingActivation;
+  bool get isActive => this == SubscriptionStatus.active;
+
+  static SubscriptionStatus fromKey(String? key) => switch (key) {
+    'pending_activation' => SubscriptionStatus.pendingActivation,
+    'expired' => SubscriptionStatus.expired,
+    _ => SubscriptionStatus.active,
+  };
+}
+
 /// Member (gym client) record at `clients/{id}`.
 class Client extends Equatable {
   const Client({
@@ -44,7 +65,17 @@ class Client extends Equatable {
     this.goal,
     this.medicalNotes,
     this.authUid,
-    this.hasPin = false,
+    this.subscriptionStatus = SubscriptionStatus.active,
+    this.packageSessions = 0,
+    this.remainingSessions = 0,
+    this.packagePrice = 0,
+    this.discountPct = 0,
+    this.paidAmount = 0,
+    this.paymentMethod,
+    this.qrToken,
+    this.hasTransferRequest = false,
+    this.pendingTransferReason,
+    this.activatedAt,
     this.xp = 0,
     this.sessionsCompleted = 0,
     this.metricsCount = 0,
@@ -72,9 +103,23 @@ class Client extends Equatable {
   final String? goal;
   final String? medicalNotes;
 
-  /// Firebase Auth uid of the member login (set once a PIN is generated).
+  /// Firebase Auth uid of the member login.
   final String? authUid;
-  final bool hasPin;
+
+  // Subscription & QR state.
+  final SubscriptionStatus subscriptionStatus;
+  final int packageSessions;
+  final int remainingSessions;
+  final double packagePrice;
+  final int discountPct;
+  final double paidAmount;
+  final String? paymentMethod;
+  final String? qrToken;
+  final DateTime? activatedAt;
+
+  // Transfer alert state.
+  final bool hasTransferRequest;
+  final String? pendingTransferReason;
 
   // Gamification.
   final int xp;
@@ -87,6 +132,8 @@ class Client extends Equatable {
   static const int xpPerSession = 50;
   static const int xpPerMetric = 20;
 
+  bool get hasAccount => authUid != null && authUid!.isNotEmpty;
+  bool get canBook => subscriptionStatus.isActive && (packageSessions == 0 || remainingSessions > 0);
   int get level => xp ~/ xpPerLevel + 1;
   int get xpInLevel => xp % xpPerLevel;
 
@@ -116,7 +163,17 @@ class Client extends Equatable {
       goal: FsX.strOrNull(m['goal']),
       medicalNotes: FsX.strOrNull(m['medicalNotes']),
       authUid: FsX.strOrNull(m['authUid']),
-      hasPin: FsX.boolean(m['hasPin']),
+      subscriptionStatus: SubscriptionStatus.fromKey(m['subscriptionStatus'] as String?),
+      packageSessions: FsX.integer(m['packageSessions']) ?? 0,
+      remainingSessions: FsX.integer(m['remainingSessions']) ?? 0,
+      packagePrice: FsX.dbl(m['packagePrice']) ?? 0,
+      discountPct: FsX.integer(m['discountPct']) ?? 0,
+      paidAmount: FsX.dbl(m['paidAmount']) ?? 0,
+      paymentMethod: FsX.strOrNull(m['paymentMethod']),
+      qrToken: FsX.strOrNull(m['qrToken']) ?? doc.id,
+      hasTransferRequest: FsX.boolean(m['hasTransferRequest']),
+      pendingTransferReason: FsX.strOrNull(m['pendingTransferReason']),
+      activatedAt: FsX.date(m['activatedAt']),
       xp: FsX.integer(m['xp']) ?? 0,
       sessionsCompleted: FsX.integer(m['sessionsCompleted']) ?? 0,
       metricsCount: FsX.integer(m['metricsCount']) ?? 0,
@@ -163,7 +220,17 @@ class Client extends Equatable {
     goal,
     medicalNotes,
     authUid,
-    hasPin,
+    subscriptionStatus,
+    packageSessions,
+    remainingSessions,
+    packagePrice,
+    discountPct,
+    paidAmount,
+    paymentMethod,
+    qrToken,
+    hasTransferRequest,
+    pendingTransferReason,
+    activatedAt,
     xp,
     sessionsCompleted,
     metricsCount,

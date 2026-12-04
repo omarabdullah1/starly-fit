@@ -24,6 +24,8 @@ import '../../features/insights/logic/insights_cubit.dart';
 import '../../features/requests/data/repositories/requests_repository.dart';
 import '../../features/requests/data/repositories/requests_repository_impl.dart';
 import '../../features/requests/logic/requests_cubit.dart';
+import '../../features/targets/data/repositories/targets_repository.dart';
+import '../../features/targets/data/repositories/targets_repository_impl.dart';
 import '../../features/team/data/repositories/team_repository.dart';
 import '../../features/team/data/repositories/team_repository_impl.dart';
 import '../../features/team/logic/team_cubit.dart';
@@ -42,11 +44,17 @@ abstract final class Injection {
 
     // Repositories
     getIt.registerLazySingleton<AuthRepository>(() => AuthRepositoryImpl());
+    getIt.registerLazySingleton<TargetsRepository>(() => TargetsRepositoryImpl());
     getIt.registerLazySingleton<ClientsRepository>(
-      () => ClientsRepositoryImpl(secondaryAuth: getIt<SecondaryAuth>()),
+      () => ClientsRepositoryImpl(
+        secondaryAuth: getIt<SecondaryAuth>(),
+        targets: getIt<TargetsRepository>(),
+      ),
     );
     getIt.registerLazySingleton<BookingRepository>(() => BookingRepositoryImpl());
-    getIt.registerLazySingleton<RequestsRepository>(() => RequestsRepositoryImpl());
+    getIt.registerLazySingleton<RequestsRepository>(
+      () => RequestsRepositoryImpl(targets: getIt<TargetsRepository>()),
+    );
     getIt.registerLazySingleton<BreaksRepository>(() => BreaksRepositoryImpl());
     getIt.registerLazySingleton<TeamRepository>(
       () => TeamRepositoryImpl(secondaryAuth: getIt<SecondaryAuth>()),

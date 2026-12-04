@@ -14,13 +14,11 @@ abstract class ClientDetailState with _$ClientDetailState {
     Client? client,
     @Default(<BodyMetric>[]) List<BodyMetric> metrics,
     @Default(<ClientNote>[]) List<ClientNote> notes,
-
-    /// Revealed PIN (crew only).
-    String? pin,
-    @Default(false) bool pinBusy,
+    @Default(false) bool actionBusy,
     String? error,
 
     /// One-shot feedback message for snackbars.
     String? message,
+    @Default(false) bool messageIsError,
   }) = _ClientDetailState;
 }

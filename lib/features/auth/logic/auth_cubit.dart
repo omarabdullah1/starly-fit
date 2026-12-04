@@ -2,11 +2,13 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/session/session_store.dart';
 import '../../../core/utils/view_status.dart';
+import '../../clients/data/models/client.dart';
 import '../data/models/app_user.dart';
+import '../data/models/user_role.dart';
 import '../data/repositories/auth_repository.dart';
 import 'auth_state.dart';
 
-/// Drives crew / member login, session restore and logout.
+/// Drives crew / member login, QR self-registration, session restore and logout.
 class AuthCubit extends Cubit<AuthState> {
   AuthCubit(this._repository, this._session) : super(const AuthState());
 
@@ -33,9 +35,42 @@ class AuthCubit extends Cubit<AuthState> {
     );
   }
 
-  Future<void> signInMember({required String phone, required String pin}) async {
+  Future<void> signInMember({required String phone, required String password}) async {
     emit(state.copyWith(status: ViewStatus.submitting, error: null));
-    final result = await _repository.signInMember(phone: phone, pin: pin);
+    final result = await _repository.signInMember(phone: phone, password: password);
+    result.when(
+      success: _bind,
+      failure: (e) => emit(state.copyWith(status: ViewStatus.failure, error: e)),
+    );
+  }
+
+  Future<void> registerMemberViaQr({
+    required String trainerId,
+    required String branchId,
+    required String name,
+    required String phone,
+    required String password,
+    required Gender gender,
+    int? age,
+    double? heightCm,
+    double? weightKg,
+    String? goal,
+    TrainingType trainingType = TrainingType.oneToOne,
+  }) async {
+    emit(state.copyWith(status: ViewStatus.submitting, error: null));
+    final result = await _repository.registerMemberViaQr(
+      trainerId: trainerId,
+      branchId: branchId,
+      name: name,
+      phone: phone,
+      password: password,
+      gender: gender,
+      age: age,
+      heightCm: heightCm,
+      weightKg: weightKg,
+      goal: goal,
+      trainingType: trainingType,
+    );
     result.when(
       success: _bind,
       failure: (e) => emit(state.copyWith(status: ViewStatus.failure, error: e)),

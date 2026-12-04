@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../../../../core/firebase/firestore_paths.dart';
+import '../../../../core/firebase/firestore_x.dart';
 import '../../../../core/utils/date_x.dart';
 import '../../../../core/utils/result.dart';
 import '../../../auth/data/models/app_user.dart';
@@ -69,6 +70,13 @@ class BookingRepositoryImpl implements BookingRepository {
     required int hour,
     required TrainingType type,
   }) => guard(() async {
+    if (!client.canBook) {
+      throw Exception(
+        client.subscriptionStatus.isPending
+            ? 'Your account is awaiting coach activation.'
+            : 'No remaining sessions in your package. Please renew first.',
+      );
+    }
     final day = DateX.parseDay(dayKey);
     final start = DateTime(day.year, day.month, day.day, hour);
     if (start.isBefore(DateTime.now())) {
@@ -157,11 +165,18 @@ class BookingRepositoryImpl implements BookingRepository {
           'attendedIds': attendedIds,
           'completedAt': FieldValue.serverTimestamp(),
         });
-        // Award XP only once (skip members already credited).
+        // Award XP and deduct remaining package sessions once per member.
         for (final id in attendedIds.where((i) => !session.attendedIds.contains(i))) {
-          batch.update(_db.collection(FirestorePaths.clients).doc(id), {
+          final clientRef = _db.collection(FirestorePaths.clients).doc(id);
+          final cSnap = await clientRef.get();
+          final pkg = FsX.integer(cSnap.data()?['packageSessions']) ?? 0;
+          final rem = FsX.integer(cSnap.data()?['remainingSessions']) ?? 0;
+          final nextRem = (rem - 1).clamp(0, 999);
+          batch.update(clientRef, {
             'sessionsCompleted': FieldValue.increment(1),
             'xp': FieldValue.increment(Client.xpPerSession),
+            if (pkg > 0) 'remainingSessions': nextRem,
+            if (pkg > 0 && nextRem == 0) 'subscriptionStatus': SubscriptionStatus.expired.key,
           });
         }
         await batch.commit();

@@ -41,7 +41,7 @@ class HudToggle extends StatelessWidget {
                   color: i == selected ? AppColors.primarySoft : AppColors.surface,
                   border: Border.all(color: i == selected ? AppColors.primary : AppColors.border),
                   boxShadow: i == selected
-                      ? const [BoxShadow(color: Color(0x262BE4F4), blurRadius: 10)]
+                      ? [BoxShadow(color: AppColors.primary.withValues(alpha: 0.18), blurRadius: 10)]
                       : null,
                 ),
                 child: Text(

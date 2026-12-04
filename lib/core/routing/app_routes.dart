@@ -1,9 +1,10 @@
-/// Central route names for Starly Fit.
+/// Central route names for GYMICS.
 abstract final class AppRoutes {
   static const String splash = '/splash';
   static const String welcome = '/welcome';
   static const String crewLogin = '/login/crew';
   static const String memberLogin = '/login/member';
+  static const String memberQrJoin = '/join/member';
 
   /// Member home shell (lobby / book / progress / profile).
   static const String member = '/member';
@@ -28,7 +29,11 @@ abstract final class AppRoutes {
   static const String memberHistory = '/history/member/:id';
   static const String branchHistory = '/history/branch';
 
-  static const authRoutes = {welcome, crewLogin, memberLogin};
+  static const String renewal = '/member/renewal';
+  static const String targets = '/targets';
+  static const String directorSettings = '/settings/director';
+
+  static const authRoutes = {welcome, crewLogin, memberLogin, memberQrJoin};
 
   static String clientDetails(String id) => '/clients/$id';
   static String clientEditPath(String id) => '/clients/$id/edit';

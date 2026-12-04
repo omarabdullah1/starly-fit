@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:go_router/go_router.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../../../core/di/injection.dart';
 import '../../../../core/routing/app_routes.dart';
@@ -10,24 +11,30 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../../core/utils/body_math.dart';
 import '../../../../core/utils/date_x.dart';
+import '../../../../core/utils/qr_payload.dart';
 import '../../../../core/utils/view_status.dart';
-import '../../../../core/widgets/avatar_stage.dart';
 import '../../../../core/widgets/hud_card.dart';
 import '../../../../core/widgets/hud_common.dart';
 import '../../../../core/widgets/hud_scaffold.dart';
 import '../../../../core/widgets/hud_toggle.dart';
 import '../../../../core/widgets/level_header.dart';
 import '../../../../core/widgets/neon_button.dart';
+import '../../../../core/widgets/qr_scanner_sheet.dart';
+import '../../../auth/data/models/app_user.dart';
 import '../../../history/ui/screens/session_history_screen.dart';
+import '../../../requests/data/repositories/requests_repository.dart';
+import '../../../targets/data/repositories/targets_repository.dart';
+import '../../../team/data/repositories/team_repository.dart';
 import '../../data/models/body_metric.dart';
 import '../../data/models/client.dart';
+import '../../data/models/subscription_package.dart';
 import '../../logic/client_detail_cubit.dart';
 import '../../logic/client_detail_state.dart';
 import '../widgets/metric_chart.dart';
 import '../widgets/metric_history_tile.dart';
-import '../widgets/pin_card.dart';
 
-/// Crew view of a member: progress, InBody history, coach notes, PIN login.
+/// Crew view of a member: subscription activation, QR pass, check-in, transfer,
+/// InBody history and coach notes.
 class ClientDetailScreen extends StatelessWidget {
   const ClientDetailScreen({super.key, required this.clientId});
 
@@ -61,10 +68,11 @@ class _DetailViewState extends State<_DetailView> {
 
   @override
   Widget build(BuildContext context) {
+    final me = getIt<SessionStore>().requireUser;
     return BlocConsumer<ClientDetailCubit, ClientDetailState>(
       listenWhen: (a, b) => b.message != null && a.message != b.message,
       listener: (context, state) {
-        showHudSnack(context, state.message!);
+        showHudSnack(context, state.message!, error: state.messageIsError);
         context.read<ClientDetailCubit>().clearMessage();
       },
       builder: (context, state) {
@@ -82,6 +90,19 @@ class _DetailViewState extends State<_DetailView> {
           title: client.name.split(' ').first,
           counter: 'LVL ${client.level}',
           actions: [
+            IconButton(
+              tooltip: 'Member QR',
+              onPressed: () => showQrDialog(
+                context,
+                title: '${client.name} QR',
+                subtitle: 'Scan this QR to check in or manage subscription.',
+                qrWidget: QrImageView(
+                  data: QrPayload.memberPass(client.id),
+                  size: 200,
+                ),
+              ),
+              icon: const Icon(Icons.qr_code_2_rounded, color: AppColors.primary),
+            ),
             IconButton(
               tooltip: 'Sessions history',
               onPressed: () => context.push(
@@ -102,7 +123,27 @@ class _DetailViewState extends State<_DetailView> {
           body: ListView(
             padding: EdgeInsets.fromLTRB(20.w, 0, 20.w, 40.h),
             children: [
+              if (client.hasTransferRequest) ...[
+                HudNotice(
+                  icon: Icons.swap_horiz_rounded,
+                  color: AppColors.warning,
+                  title: 'Transfer Request Pending',
+                  message: client.pendingTransferReason?.isNotEmpty == true
+                      ? 'Reason: ${client.pendingTransferReason}'
+                      : 'Awaiting transfer approval in Requests.',
+                ),
+                SizedBox(height: 12.h),
+              ],
               _Header(client: client).hudIn(0),
+              SizedBox(height: 12.h),
+              _SubscriptionCard(
+                client: client,
+                me: me,
+                busy: state.actionBusy,
+                onActivate: () => _openActivationSheet(context, cubit, client, me),
+                onCheckIn: () => cubit.checkInSession(me),
+                onTransfer: () => _openTransferSheet(context, client, me),
+              ).hudIn(1),
               SizedBox(height: 12.h),
               LevelHeader(
                 level: client.level,
@@ -111,18 +152,9 @@ class _DetailViewState extends State<_DetailView> {
                 sideLabel: 'Sessions',
                 sideValue: '${client.sessionsCompleted}',
                 sideIcon: Icons.sports_gymnastics_rounded,
-              ).hudIn(1),
+              ).hudIn(2),
               SizedBox(height: 12.h),
-              _QuickStats(client: client, metrics: state.metrics).hudIn(2),
-              SizedBox(height: 12.h),
-              PinCard(
-                client: client,
-                pin: state.pin,
-                busy: state.pinBusy,
-                onGenerate: cubit.generatePin,
-                onReveal: cubit.revealPin,
-                onHide: cubit.hidePin,
-              ).hudIn(3),
+              _QuickStats(client: client, metrics: state.metrics).hudIn(3),
               SizedBox(height: 16.h),
               HudToggle(
                 options: const ['Progress', 'Notes', 'Info'],
@@ -144,6 +176,394 @@ class _DetailViewState extends State<_DetailView> {
       },
     );
   }
+
+  Future<void> _openActivationSheet(
+    BuildContext context,
+    ClientDetailCubit cubit,
+    Client client,
+    AppUser me,
+  ) async {
+    final cfg = await getIt<TargetsRepository>().fetchAppConfig();
+    if (!context.mounted) return;
+    int sessions = client.packageSessions > 0 ? client.packageSessions : 8;
+    TrainingType type = client.trainingType;
+    int discount = 0;
+    PaymentMethod method = PaymentMethod.cash;
+    final can15 = me.discount15Unlocked || me.role.isDirector;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetCtx) => StatefulBuilder(
+        builder: (sheetCtx, setSheet) {
+          final price = cfg.priceFor(sessions, type);
+          final finalPrice = GymAppConfig.discounted(price, discount);
+          return Padding(
+            padding: EdgeInsets.fromLTRB(
+              20.w,
+              20.h,
+              20.w,
+              28.h + MediaQuery.of(sheetCtx).viewInsets.bottom,
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('ACTIVATE / ASSIGN PLAN', style: AppTypography.hudHeadline),
+                  SizedBox(height: 10.h),
+                  Text('PACKAGE (SESSIONS)', style: AppTypography.hudLabel),
+                  SizedBox(height: 6.h),
+                  Wrap(
+                    spacing: 8.w,
+                    children: [
+                      for (final c in kPackageSessions)
+                        ChoiceChip(
+                          label: Text('$c Sessions'),
+                          selected: sessions == c,
+                          onSelected: (_) => setSheet(() => sessions = c),
+                        ),
+                    ],
+                  ),
+                  SizedBox(height: 10.h),
+                  HudToggle(
+                    options: const ['One to One', 'Group'],
+                    selected: type == TrainingType.oneToOne ? 0 : 1,
+                    onChanged: (i) =>
+                        setSheet(() => type = i == 0 ? TrainingType.oneToOne : TrainingType.group),
+                  ),
+                  SizedBox(height: 12.h),
+                  Text('DISCOUNT TIER', style: AppTypography.hudLabel),
+                  SizedBox(height: 6.h),
+                  Wrap(
+                    spacing: 8.w,
+                    children: [
+                      for (final d in kDiscountTiers)
+                        ChoiceChip(
+                          label: Text(
+                            d == 15 && !can15 ? '15% (Locked)' : '$d%',
+                          ),
+                          selected: discount == d,
+                          onSelected: (_) async {
+                            if (d == 15 && !can15) {
+                              final ok = await confirmHud(
+                                sheetCtx,
+                                title: 'Request 15% Unlock',
+                                message: '15% discount requires Director approval. Send request?',
+                                confirm: 'Send Request',
+                              );
+                              if (ok && sheetCtx.mounted) {
+                                final res = await getIt<RequestsRepository>()
+                                    .createDiscountUnlockRequest(trainer: me, client: client);
+                                if (sheetCtx.mounted) {
+                                  res.when(
+                                    success: (_) =>
+                                        showHudSnack(sheetCtx, '15% request sent to Director'),
+                                    failure: (e) => showHudSnack(sheetCtx, e, error: true),
+                                  );
+                                }
+                              }
+                              return;
+                            }
+                            setSheet(() => discount = d);
+                          },
+                        ),
+                    ],
+                  ),
+                  SizedBox(height: 12.h),
+                  Text('PAYMENT METHOD', style: AppTypography.hudLabel),
+                  SizedBox(height: 6.h),
+                  Wrap(
+                    spacing: 8.w,
+                    children: [
+                      for (final m in PaymentMethod.values)
+                        ChoiceChip(
+                          label: Text(m.isAvailable ? m.label : '${m.label} (Unavailable)'),
+                          selected: method == m,
+                          onSelected: m.isAvailable ? (_) => setSheet(() => method = m) : null,
+                        ),
+                    ],
+                  ),
+                  SizedBox(height: 14.h),
+                  HudCard(
+                    highlighted: true,
+                    child: Row(
+                      children: [
+                        Text('TOTAL DUE', style: AppTypography.hudLabel),
+                        const Spacer(),
+                        Text(
+                          '${finalPrice.toStringAsFixed(0)} EGP',
+                          style: AppTypography.number.copyWith(color: AppColors.primary),
+                        ),
+                      ],
+                    ),
+                  ),
+                  SizedBox(height: 14.h),
+                  NeonButton(
+                    label: 'Activate Subscription',
+                    icon: Icons.verified_rounded,
+                    onPressed: () async {
+                      Navigator.pop(sheetCtx);
+                      await cubit.activateSubscription(
+                        actor: me,
+                        packageSessions: sessions,
+                        trainingType: type,
+                        packagePrice: price,
+                        discountPct: discount,
+                        paymentMethod: method,
+                      );
+                    },
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _openTransferSheet(BuildContext context, Client client, AppUser me) async {
+    final crew = await getIt<TeamRepository>().fetchCrew(branchId: client.branchId);
+    final trainers = crew.where((u) => u.role.isTrainer && u.uid != client.trainerId).toList();
+    final fromTrainer = crew.where((u) => u.uid == client.trainerId).firstOrNull;
+    if (!context.mounted) return;
+    if (trainers.isEmpty || fromTrainer == null) {
+      showHudSnack(context, 'No other trainers in this branch.', error: true);
+      return;
+    }
+
+    AppUser selectedTrainer = trainers.first;
+    bool permanent = true;
+    DateTime from = DateX.today();
+    DateTime to = DateX.today().add(const Duration(days: 7));
+    final reasonCtrl = TextEditingController();
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetCtx) => StatefulBuilder(
+        builder: (sheetCtx, setSheet) => Padding(
+          padding: EdgeInsets.fromLTRB(
+            20.w,
+            20.h,
+            20.w,
+            28.h + MediaQuery.of(sheetCtx).viewInsets.bottom,
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('TRANSFER MEMBER', style: AppTypography.hudHeadline),
+                Text(
+                  '${client.name} · ${client.remainingSessions} remaining sessions',
+                  style: AppTypography.caption,
+                ),
+                SizedBox(height: 12.h),
+                HudField(
+                  label: 'To Coach',
+                  child: DropdownButtonFormField<String>(
+                    initialValue: selectedTrainer.uid,
+                    dropdownColor: AppColors.surfaceHigh,
+                    items: [
+                      for (final t in trainers) DropdownMenuItem(value: t.uid, child: Text(t.name)),
+                    ],
+                    onChanged: (id) => setSheet(
+                      () => selectedTrainer = trainers.firstWhere((t) => t.uid == id),
+                    ),
+                  ),
+                ),
+                HudToggle(
+                  options: const ['Permanent', 'Temporary / Dated'],
+                  selected: permanent ? 0 : 1,
+                  onChanged: (i) => setSheet(() => permanent = i == 0),
+                ),
+                if (!permanent) ...[
+                  SizedBox(height: 10.h),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: () async {
+                            final d = await showDatePicker(
+                              context: sheetCtx,
+                              firstDate: DateX.today(),
+                              lastDate: DateX.today().add(const Duration(days: 365)),
+                              initialDate: from,
+                            );
+                            if (d != null) setSheet(() => from = d);
+                          },
+                          child: Text('From: ${DateX.short(from)}'),
+                        ),
+                      ),
+                      SizedBox(width: 8.w),
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: () async {
+                            final d = await showDatePicker(
+                              context: sheetCtx,
+                              firstDate: from,
+                              lastDate: DateX.today().add(const Duration(days: 365)),
+                              initialDate: to.isBefore(from) ? from : to,
+                            );
+                            if (d != null) setSheet(() => to = d);
+                          },
+                          child: Text('To: ${DateX.short(to)}'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+                SizedBox(height: 12.h),
+                HudField(
+                  label: 'Transfer Reason (Required)',
+                  child: TextField(
+                    controller: reasonCtrl,
+                    maxLines: 3,
+                    decoration: const InputDecoration(hintText: 'Why is this member being transferred?'),
+                  ),
+                ),
+                NeonButton(
+                  label: 'Submit Transfer Request',
+                  icon: Icons.swap_horiz_rounded,
+                  onPressed: () async {
+                    if (reasonCtrl.text.trim().isEmpty) {
+                      showHudSnack(sheetCtx, 'Please write transfer reasons.', error: true);
+                      return;
+                    }
+                    final res = await getIt<RequestsRepository>().createClientTransferRequest(
+                      client: client,
+                      fromTrainer: fromTrainer,
+                      toTrainer: selectedTrainer,
+                      actor: me,
+                      permanent: permanent,
+                      fromDay: permanent ? null : DateX.dayKey(from),
+                      toDay: permanent ? null : DateX.dayKey(to),
+                      reason: reasonCtrl.text.trim(),
+                    );
+                    if (sheetCtx.mounted) Navigator.pop(sheetCtx);
+                    if (context.mounted) {
+                      res.when(
+                        success: (_) => showHudSnack(context, 'Transfer request submitted'),
+                        failure: (e) => showHudSnack(context, e, error: true),
+                      );
+                    }
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    reasonCtrl.dispose();
+  }
+}
+
+class _SubscriptionCard extends StatelessWidget {
+  const _SubscriptionCard({
+    required this.client,
+    required this.me,
+    required this.busy,
+    required this.onActivate,
+    required this.onCheckIn,
+    required this.onTransfer,
+  });
+
+  final Client client;
+  final AppUser me;
+  final bool busy;
+  final VoidCallback onActivate;
+  final VoidCallback onCheckIn;
+  final VoidCallback onTransfer;
+
+  @override
+  Widget build(BuildContext context) {
+    final pending = client.subscriptionStatus.isPending;
+    final active = client.subscriptionStatus.isActive;
+    final color = pending
+        ? AppColors.info
+        : active
+        ? AppColors.success
+        : AppColors.danger;
+    return HudCard(
+      highlighted: pending,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.card_membership_rounded, color: color),
+              SizedBox(width: 8.w),
+              Expanded(child: Text('SUBSCRIPTION', style: AppTypography.hudTitle)),
+              HudBadge(text: client.subscriptionStatus.label, color: color),
+            ],
+          ),
+          SizedBox(height: 10.h),
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      client.packageSessions > 0
+                          ? '${client.remainingSessions} / ${client.packageSessions} sessions left'
+                          : 'No active package assigned yet',
+                      style: AppTypography.title,
+                    ),
+                    if (client.paidAmount > 0)
+                      Text(
+                        'Paid: ${client.paidAmount.toStringAsFixed(0)} EGP'
+                        '${client.discountPct > 0 ? ' (-${client.discountPct}%)' : ''}'
+                        '${client.paymentMethod != null ? ' · ${client.paymentMethod!.toUpperCase()}' : ''}',
+                        style: AppTypography.caption,
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: 12.h),
+          if (busy)
+            const LoadingView()
+          else
+            Wrap(
+              spacing: 8.w,
+              runSpacing: 8.h,
+              children: [
+                NeonButton(
+                  label: pending ? 'Activate Account' : 'Assign / Renew Plan',
+                  icon: Icons.verified_rounded,
+                  expand: false,
+                  height: 40.h,
+                  onPressed: onActivate,
+                ),
+                if (active && (client.packageSessions == 0 || client.remainingSessions > 0))
+                  NeonButton(
+                    label: 'Check-in Session',
+                    icon: Icons.check_circle_outline_rounded,
+                    variant: NeonVariant.ghost,
+                    expand: false,
+                    height: 40.h,
+                    onPressed: onCheckIn,
+                  ),
+                if (me.role.isCrew && !client.hasTransferRequest)
+                  NeonButton(
+                    label: 'Transfer',
+                    icon: Icons.swap_horiz_rounded,
+                    variant: NeonVariant.ghost,
+                    expand: false,
+                    height: 40.h,
+                    onPressed: onTransfer,
+                  ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
 }
 
 class _Header extends StatelessWidget {
@@ -153,13 +573,13 @@ class _Header extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: 190.h,
+    return Padding(
+      padding: EdgeInsets.symmetric(vertical: 8.h),
       child: Row(
         children: [
           SizedBox(
-            width: 130.w,
-            child: AvatarStage(gender: client.gender, height: 190.h, interactive: false),
+            width: 110.w,
+            child: Center(child: GymicsCrest(initials: client.initials, size: 92.r)),
           ),
           SizedBox(width: 12.w),
           Expanded(
@@ -409,7 +829,7 @@ class _InfoTab extends StatelessWidget {
       ('Medical', client.medicalNotes ?? '-'),
       ('Check-ins', '${client.metricsCount}'),
       ('Member since', client.createdAt == null ? '-' : DateX.pretty(client.createdAt!)),
-      ('App login', client.hasPin ? 'Active' : 'Not created'),
+      ('App login', client.hasAccount ? 'Active (Password)' : 'Not created'),
     ];
     return HudCard(
       child: Column(

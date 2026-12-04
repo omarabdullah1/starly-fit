@@ -1,6 +1,10 @@
+import 'dart:typed_data';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_storage/firebase_storage.dart';
 
 import '../../../../core/firebase/firestore_paths.dart';
+import '../../../../core/firebase/firestore_x.dart';
 import '../../../../core/utils/date_x.dart';
 import '../../../../core/utils/result.dart';
 import '../../../../core/utils/stream_x.dart';
@@ -9,16 +13,25 @@ import '../../../auth/data/models/user_role.dart';
 import '../../../booking/data/models/training_session.dart';
 import '../../../breaks/data/models/break_record.dart';
 import '../../../clients/data/models/client.dart';
+import '../../../clients/data/models/subscription_package.dart';
+import '../../../targets/data/repositories/targets_repository.dart';
 import '../models/app_request.dart';
 import '../models/request_policy.dart';
 import 'requests_repository.dart';
 
 /// Firestore-backed approval workflow repository.
 class RequestsRepositoryImpl implements RequestsRepository {
-  RequestsRepositoryImpl({FirebaseFirestore? firestore})
-    : _db = firestore ?? FirebaseFirestore.instance;
+  RequestsRepositoryImpl({
+    required TargetsRepository targets,
+    FirebaseFirestore? firestore,
+    FirebaseStorage? storage,
+  }) : _targets = targets,
+       _db = firestore ?? FirebaseFirestore.instance,
+       _storage = storage ?? FirebaseStorage.instance;
 
+  final TargetsRepository _targets;
   final FirebaseFirestore _db;
+  final FirebaseStorage _storage;
 
   CollectionReference<Map<String, dynamic>> get _requests =>
       _db.collection(FirestorePaths.requests);
@@ -35,8 +48,6 @@ class RequestsRepositoryImpl implements RequestsRepository {
   @override
   Stream<List<AppRequest>> watchFor(AppUser user) {
     Stream<List<AppRequest>> q(Query<Map<String, dynamic>> query) => query.snapshots().map(_map);
-    // Every role also sees requests it took part in (cover trainer,
-    // approvers), so the whole cycle keeps its history.
     final mine = q(_requests.where('participantIds', arrayContains: user.uid));
     final created = q(_requests.where('createdById', isEqualTo: user.uid));
     final streams = switch (user.role) {
@@ -141,11 +152,172 @@ class RequestsRepositoryImpl implements RequestsRepository {
   });
 
   @override
+  Future<Result<void>> createRenewalRequest({
+    required Client client,
+    required AppUser actor,
+    required int packageSessions,
+    required double packagePrice,
+    required PaymentMethod paymentMethod,
+    Uint8List? receiptBytes,
+    String? note,
+  }) => guard(() async {
+    if (!paymentMethod.isAvailable) {
+      throw Exception('${paymentMethod.label} is currently unavailable.');
+    }
+    if (paymentMethod == PaymentMethod.instapay && receiptBytes == null) {
+      throw Exception('Please upload your InstaPay transfer screenshot.');
+    }
+
+    String? receiptUrl;
+    if (paymentMethod == PaymentMethod.instapay && receiptBytes != null) {
+      final ts = DateTime.now().millisecondsSinceEpoch;
+      final storageRef = _storage.ref('renewal_receipts/${client.id}/$ts.jpg');
+      await storageRef.putData(receiptBytes, SettableMetadata(contentType: 'image/jpeg'));
+      receiptUrl = await storageRef.getDownloadURL();
+    }
+
+    final request = AppRequest(
+      id: '',
+      type: RequestType.subscriptionRenewal,
+      status: RequestStatus.pendingTrainer,
+      branchId: client.branchId,
+      createdById: actor.uid,
+      createdByName: client.name,
+      createdByRole: actor.role.key,
+      createdAt: DateTime.now(),
+      trainerId: client.trainerId,
+      trainerName: client.trainerName,
+      clientId: client.id,
+      clientName: client.name,
+      sessionType: client.trainingType.key,
+      packageSessions: packageSessions,
+      packagePrice: packagePrice,
+      discountPct: 0,
+      finalAmount: packagePrice,
+      paymentMethod: paymentMethod.key,
+      receiptUrl: receiptUrl,
+      reason: note,
+      history: [_event(actor, 'Requested renewal (${paymentMethod.label})', note)],
+      participantIds: [actor.uid, client.trainerId],
+    );
+    await _requests.add(request.toMap());
+  });
+
+  @override
+  Future<Result<void>> createDiscountUnlockRequest({
+    required AppUser trainer,
+    Client? client,
+    String? reason,
+  }) => guard(() async {
+    if (trainer.discount15Unlocked) {
+      throw Exception('15% discount is already unlocked for you.');
+    }
+    final request = AppRequest(
+      id: '',
+      type: RequestType.discountUnlock,
+      status: RequestStatus.pendingDirector,
+      branchId: trainer.branchId ?? '',
+      createdById: trainer.uid,
+      createdByName: trainer.name,
+      createdByRole: trainer.role.key,
+      createdAt: DateTime.now(),
+      trainerId: trainer.uid,
+      trainerName: trainer.name,
+      clientId: client?.id,
+      clientName: client?.name,
+      reason: reason?.trim().isEmpty == true ? 'Requesting 15% discount permission' : reason,
+      history: [_event(trainer, 'Requested 15% discount unlock', reason)],
+      participantIds: [trainer.uid],
+    );
+    await _requests.add(request.toMap());
+  });
+
+  @override
+  Future<Result<void>> createClientTransferRequest({
+    required Client client,
+    required AppUser fromTrainer,
+    required AppUser toTrainer,
+    required AppUser actor,
+    required bool permanent,
+    String? fromDay,
+    String? toDay,
+    required String reason,
+  }) => guard(() async {
+    if (reason.trim().isEmpty) {
+      throw Exception('Please provide transfer reasons.');
+    }
+    if (fromTrainer.uid == toTrainer.uid) {
+      throw Exception('Pick a different destination trainer.');
+    }
+    final reqRef = _requests.doc();
+    final request = AppRequest(
+      id: reqRef.id,
+      type: RequestType.clientTransfer,
+      status: RequestStatus.pendingManager,
+      branchId: client.branchId,
+      createdById: actor.uid,
+      createdByName: actor.name,
+      createdByRole: actor.role.key,
+      createdAt: DateTime.now(),
+      trainerId: fromTrainer.uid,
+      trainerName: fromTrainer.name,
+      toTrainerId: toTrainer.uid,
+      toTrainerName: toTrainer.name,
+      clientId: client.id,
+      clientName: client.name,
+      transferPermanent: permanent,
+      transferSessions: client.remainingSessions,
+      fromDay: permanent ? null : fromDay,
+      toDay: permanent ? null : (toDay ?? fromDay),
+      reason: reason.trim(),
+      history: [_event(actor, 'Requested member transfer', reason)],
+      participantIds: {actor.uid, fromTrainer.uid, toTrainer.uid}.toList(),
+    );
+    final batch = _db.batch();
+    batch.set(reqRef, request.toMap());
+    batch.update(_db.collection(FirestorePaths.clients).doc(client.id), {
+      'hasTransferRequest': true,
+      'pendingTransferReason': reason.trim(),
+    });
+    await batch.commit();
+  });
+
+  @override
+  Future<Result<void>> createScheduleChangeRequest({
+    required AppUser trainer,
+    required WorkSchedule requested,
+    required String reason,
+  }) => guard(() async {
+    if (reason.trim().isEmpty) throw Exception('Reason is required.');
+    final request = AppRequest(
+      id: '',
+      type: RequestType.scheduleChange,
+      status: RequestStatus.pendingAssistant,
+      branchId: trainer.branchId ?? '',
+      createdById: trainer.uid,
+      createdByName: trainer.name,
+      createdByRole: trainer.role.key,
+      createdAt: DateTime.now(),
+      trainerId: trainer.uid,
+      trainerName: trainer.name,
+      requestedShift: requested.shiftType.key,
+      requestedStartHour: requested.startHour,
+      requestedEndHour: requested.endHour,
+      requestedDays: requested.days,
+      reason: reason.trim(),
+      history: [_event(trainer, 'Requested shift change', reason)],
+      participantIds: [trainer.uid],
+    );
+    await _requests.add(request.toMap());
+  });
+
+  @override
   Future<Result<void>> decide({
     required AppRequest request,
     required AppUser actor,
     required bool approve,
     AppUser? coverTrainer,
+    int? discountPct,
     String? note,
   }) => guard(() async {
     if (!RequestPolicy.canAct(request, actor)) {
@@ -153,6 +325,10 @@ class RequestsRepositoryImpl implements RequestsRepository {
     }
     if (request.type == RequestType.offDayBooking) {
       await _decideOffDay(request, actor, approve, coverTrainer, note);
+      return;
+    }
+    if (request.type == RequestType.subscriptionRenewal) {
+      await _decideRenewal(request, actor, approve, discountPct ?? request.discountPct, note);
       return;
     }
 
@@ -164,12 +340,145 @@ class RequestsRepositoryImpl implements RequestsRepository {
         : 'Approved';
     final ref = _requests.doc(request.id);
     final update = _update(actor, next, action, note, rejectReason: approve ? null : note);
-    if (next == RequestStatus.approved && request.type == RequestType.leave) {
+
+    if (request.type == RequestType.leave && next == RequestStatus.approved) {
       await _finalizeLeave(request, ref, update, actor);
+    } else if (request.type == RequestType.discountUnlock && next == RequestStatus.approved) {
+      final batch = _db.batch();
+      batch.update(ref, update);
+      batch.update(_db.collection(FirestorePaths.users).doc(request.createdById), {
+        'discount15Unlocked': true,
+      });
+      await batch.commit();
+    } else if (request.type == RequestType.clientTransfer) {
+      await _finalizeClientTransfer(request, ref, update, approve);
+    } else if (request.type == RequestType.scheduleChange && next == RequestStatus.approved) {
+      final batch = _db.batch();
+      batch.update(ref, update);
+      batch.update(_db.collection(FirestorePaths.users).doc(request.trainerId!), {
+        'schedule': WorkSchedule(
+          days: request.requestedDays.isEmpty ? const [1, 2, 3, 4, 6, 7] : request.requestedDays,
+          shiftType: ShiftType.fromKey(request.requestedShift),
+          startHour: request.requestedStartHour ?? 6,
+          endHour: request.requestedEndHour ?? 15,
+        ).toMap(),
+      });
+      await batch.commit();
     } else {
       await ref.update(update);
     }
   });
+
+  @override
+  Future<Result<void>> convertInstaPayToCash({
+    required AppRequest request,
+    required AppUser director,
+    String? note,
+  }) => guard(() async {
+    if (!RequestPolicy.canConvertInstaPayToCash(request, director)) {
+      throw Exception('Only the Fitness Director can reject InstaPay and convert to Cash.');
+    }
+    await _requests.doc(request.id).update(
+      _update(
+        director,
+        RequestStatus.pendingTrainer,
+        'InstaPay rejected · converted to Cash',
+        note ?? 'Converted to Cash payment by Director.',
+        extra: {'paymentMethod': PaymentMethod.cash.key, 'convertedToCash': true},
+      ),
+    );
+  });
+
+  Future<void> _decideRenewal(
+    AppRequest r,
+    AppUser actor,
+    bool approve,
+    int discountPct,
+    String? note,
+  ) async {
+    final ref = _requests.doc(r.id);
+    if (!approve) {
+      await ref.update(
+        _update(
+          actor,
+          RequestStatus.rejected,
+          'Rejected',
+          note,
+          rejectReason: note ?? 'Renewal declined.',
+        ),
+      );
+      return;
+    }
+
+    if (discountPct == 15 && !actor.discount15Unlocked && !actor.role.isDirector) {
+      throw Exception('15% discount is locked. Ask the Director to unlock it first.');
+    }
+
+    final basePrice = r.packagePrice ?? 0;
+    final finalAmount = GymAppConfig.discounted(basePrice, discountPct);
+    final sessions = r.packageSessions ?? 0;
+
+    final clientRef = _db.collection(FirestorePaths.clients).doc(r.clientId!);
+    await _db.runTransaction((tx) async {
+      final cSnap = await tx.get(clientRef);
+      final client = Client.fromDoc(cSnap);
+      tx.update(clientRef, {
+        'subscriptionStatus': SubscriptionStatus.active.key,
+        'packageSessions': sessions,
+        'remainingSessions': client.remainingSessions + sessions,
+        'packagePrice': basePrice,
+        'discountPct': discountPct,
+        'paidAmount': finalAmount,
+        'paymentMethod': r.paymentMethod ?? PaymentMethod.cash.key,
+        'activatedAt': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+      tx.update(
+        ref,
+        _update(
+          actor,
+          RequestStatus.approved,
+          'Confirmed renewal${discountPct > 0 ? ' (-$discountPct%)' : ''}',
+          note,
+          extra: {'discountPct': discountPct, 'finalAmount': finalAmount},
+        ),
+      );
+    });
+
+    await _targets.recordRevenue(
+      branchId: r.branchId,
+      trainerId: r.trainerId ?? actor.uid,
+      trainerName: r.trainerName ?? actor.name,
+      amount: finalAmount,
+    );
+  }
+
+  Future<void> _finalizeClientTransfer(
+    AppRequest r,
+    DocumentReference<Map<String, dynamic>> ref,
+    Map<String, dynamic> update,
+    bool approve,
+  ) async {
+    final clientRef = _db.collection(FirestorePaths.clients).doc(r.clientId!);
+    final cSnap = await clientRef.get();
+    final batch = _db.batch();
+    batch.update(ref, update);
+    batch.update(clientRef, {
+      'hasTransferRequest': false,
+      'pendingTransferReason': FieldValue.delete(),
+      if (approve) 'trainerId': r.toTrainerId,
+      if (approve) 'trainerName': r.toTrainerName,
+    });
+    if (approve && cSnap.exists) {
+      final authUid = FsX.strOrNull(cSnap.data()?['authUid']);
+      if (authUid != null) {
+        batch.update(_db.collection(FirestorePaths.users).doc(authUid), {
+          'trainerId': r.toTrainerId,
+        });
+      }
+    }
+    await batch.commit();
+  }
 
   Map<String, dynamic> _update(
     AppUser actor,
@@ -191,7 +500,6 @@ class RequestsRepositoryImpl implements RequestsRepository {
       .collection(FirestorePaths.sessions)
       .doc(FirestorePaths.sessionId(trainerId, dayKey, hour));
 
-  /// Why [trainerName]'s hour cannot take this member, or null if it can.
   String? _conflict(TrainingSession? s, String trainerName, String clientId) {
     if (s == null || !s.isActive) return null;
     if (s.clientIds.contains(clientId)) return null;
@@ -217,7 +525,6 @@ class RequestsRepositoryImpl implements RequestsRepository {
     final hour = r.hour!;
 
     switch (r.status) {
-      // Trainer approves + picks cover (or rejects).
       case RequestStatus.pendingTrainer:
         if (!approve) {
           await ref.update(
@@ -266,7 +573,6 @@ class RequestsRepositoryImpl implements RequestsRepository {
           'cancelReason': FieldValue.delete(),
         });
 
-      // Member confirms joining the cover trainer's group.
       case RequestStatus.pendingMember:
         await ref.update(
           approve
@@ -280,7 +586,6 @@ class RequestsRepositoryImpl implements RequestsRepository {
                 ),
         );
 
-      // Cover trainer accepts (holds the hour) or declines.
       case RequestStatus.pendingCover:
         if (!approve) {
           await ref.update(
@@ -300,7 +605,6 @@ class RequestsRepositoryImpl implements RequestsRepository {
         }
         await _hold(r, actor, ref, note);
 
-      // Manager / permitted assistant: final decision.
       case RequestStatus.pendingManager:
         await _db.runTransaction((tx) async {
           final sessionRef = r.holdSessionId == null
@@ -338,7 +642,6 @@ class RequestsRepositoryImpl implements RequestsRepository {
     }
   }
 
-  /// Cover accepted: re-check the hour and hold it (pending) for the member.
   Future<void> _hold(
     AppRequest r,
     AppUser actor,
@@ -367,7 +670,6 @@ class RequestsRepositoryImpl implements RequestsRepository {
       final groupOpen =
           existing != null && existing.isActive && existing.type == TrainingType.group;
       if (groupOpen && !r.joinsGroup && r.sessionType != TrainingType.group.key) {
-        // A group opened after the trainer's step: ask the member first.
         tx.update(
           ref,
           _update(
@@ -417,7 +719,6 @@ class RequestsRepositoryImpl implements RequestsRepository {
     });
   }
 
-  /// Removes the member's held spot; deletes the slot if nobody is left.
   void _releaseInTx(
     Transaction tx,
     DocumentReference<Map<String, dynamic>> sessionRef,
@@ -441,8 +742,6 @@ class RequestsRepositoryImpl implements RequestsRepository {
     });
   }
 
-  /// Marks the requester off for the range and activates the optional
-  /// break-approver delegation.
   Future<void> _finalizeLeave(
     AppRequest r,
     DocumentReference<Map<String, dynamic>> requestRef,
@@ -490,6 +789,16 @@ class RequestsRepositoryImpl implements RequestsRepository {
       null,
       rejectReason: 'Cancelled by ${actor.name}.',
     );
+    if (request.type == RequestType.clientTransfer && request.clientId != null) {
+      final batch = _db.batch();
+      batch.update(ref, update);
+      batch.update(_db.collection(FirestorePaths.clients).doc(request.clientId!), {
+        'hasTransferRequest': false,
+        'pendingTransferReason': FieldValue.delete(),
+      });
+      await batch.commit();
+      return;
+    }
     final holdId = request.holdSessionId;
     if (holdId == null || request.clientId == null) {
       await ref.update(update);

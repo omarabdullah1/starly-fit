@@ -1,6 +1,9 @@
+import 'dart:typed_data';
+
 import '../../../../core/utils/result.dart';
 import '../../../auth/data/models/app_user.dart';
 import '../../../clients/data/models/client.dart';
+import '../../../clients/data/models/subscription_package.dart';
 import '../models/app_request.dart';
 
 /// Contract for approval workflows.
@@ -28,12 +31,57 @@ abstract interface class RequestsRepository {
     AppUser? breakApprover,
   });
 
-  /// Approves / rejects the current stage.
+  /// Member requests subscription renewal (Cash or InstaPay with screenshot).
+  Future<Result<void>> createRenewalRequest({
+    required Client client,
+    required AppUser actor,
+    required int packageSessions,
+    required double packagePrice,
+    required PaymentMethod paymentMethod,
+    Uint8List? receiptBytes,
+    String? note,
+  });
+
+  /// Trainer asks the Director to unlock the 15% discount tier.
+  Future<Result<void>> createDiscountUnlockRequest({
+    required AppUser trainer,
+    Client? client,
+    String? reason,
+  });
+
+  /// Request to transfer a member (and remaining sessions) to another trainer.
+  Future<Result<void>> createClientTransferRequest({
+    required Client client,
+    required AppUser fromTrainer,
+    required AppUser toTrainer,
+    required AppUser actor,
+    required bool permanent,
+    String? fromDay,
+    String? toDay,
+    required String reason,
+  });
+
+  /// Trainer request to change working shift / hours.
+  Future<Result<void>> createScheduleChangeRequest({
+    required AppUser trainer,
+    required WorkSchedule requested,
+    required String reason,
+  });
+
+  /// Approves / rejects the current stage (for renewals, trainer may pass [discountPct]).
   Future<Result<void>> decide({
     required AppRequest request,
     required AppUser actor,
     required bool approve,
     AppUser? coverTrainer,
+    int? discountPct,
+    String? note,
+  });
+
+  /// Director-only: rejects InstaPay payment on a renewal and converts it to Cash.
+  Future<Result<void>> convertInstaPayToCash({
+    required AppRequest request,
+    required AppUser director,
     String? note,
   });
 

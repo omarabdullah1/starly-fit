@@ -1,32 +1,536 @@
 rules_version = '2';
 
-// Starly Fit security rules.
-// Roles live in users/{uid}.role:
-//   client | trainer | assistant | fitness_manager | fitness_director
+// ===============================================================
+// GYMICS (Starly Fit) Cloud Firestore Security Rules
+// ===============================================================
+//
+// Assumed Data Model
+// ---------------------------------------------------------------
+// Collection: users
+// Document ID: {uid} (Firebase Auth UID)
+// Fields:
+//   - role: string (required: 'client'|'trainer'|'assistant'|'fitness_manager'|'fitness_director')
+//   - name: string (required, 1..120 chars)
+//   - email: string|null (optional, <= 160 chars)
+//   - phone: string|null (optional, <= 30 chars)
+//   - gender: string (optional: 'male'|'female')
+//   - branchId: string|null (optional, <= 80 chars)
+//   - managerId: string|null (optional, <= 80 chars)
+//   - clientId: string|null (optional, <= 80 chars)
+//   - trainerId: string|null (optional, <= 80 chars)
+//   - active: bool (optional on legacy, required bool on create)
+//   - schedule: map (optional: days list<=7, shiftType string, startHour int, endHour int)
+//   - coverTrainerIds: list (optional, <= 50)
+//   - offDates: list (optional, <= 400)
+//   - breakSplits: int (optional, 1..6)
+//   - breakMinutesPerDay: int (optional, 0..240)
+//   - discount15Unlocked: bool (optional; Director-only grant)
+//   - permissions: map (optional: assistant permissions)
+//   - createdAt: timestamp (optional)
+//
+// Collection: branches
+// Document ID: {branchId}
+// Fields:
+//   - name: string (required, 1..120 chars)
+//   - address: string|null (optional, <= 300 chars)
+//   - managerId: string|null (optional, <= 80 chars)
+//   - managerName: string|null (optional, <= 120 chars)
+//   - createdAt: timestamp (optional)
+//
+// Collection: settings
+// Document ID: {docId} (e.g. 'app_config')
+// Fields:
+//   - instapayLink: string (optional, <= 500 chars)
+//   - instapayAccountName: string (optional, <= 150 chars)
+//   - oneToOnePrices: map (optional, <= 20 entries)
+//   - groupPrices: map (optional, <= 20 entries)
+//   - updatedAt: timestamp (optional)
+//
+// Collection: clients
+// Document ID: {clientId}
+// Fields:
+//   - name: string (required, 1..120 chars)
+//   - phone: string (required, 1..30 chars)
+//   - trainerId: string (required, 1..80 chars)
+//   - trainerName: string|null (optional, <= 120 chars)
+//   - branchId: string (required, <= 80 chars)
+//   - age: int|null (optional, 1..120)
+//   - gender: string (optional: 'male'|'female')
+//   - heightCm, weightKg, bmi, bodyFatPct, muscleMassKg: number|null (optional)
+//   - trainingType: string (optional: 'one_to_one'|'group')
+//   - goal: string|null (optional, <= 500 chars)
+//   - medicalNotes: string|null (optional, <= 1000 chars)
+//   - authUid: string|null (optional, <= 80 chars)
+//   - subscriptionStatus: string (required: 'pending_activation'|'active'|'expired')
+//   - packageSessions, remainingSessions: int (0..1000)
+//   - packagePrice, paidAmount: number (0..1000000)
+//   - discountPct: int (0..100)
+//   - paymentMethod: string|null (optional, <= 30 chars)
+//   - qrToken: string|null (optional, <= 120 chars)
+//   - hasTransferRequest: bool (optional)
+//   - pendingTransferReason: string|null (optional, <= 500 chars)
+//   - activatedAt, lastMetricAt, createdAt, updatedAt: timestamp|null (optional)
+//   - xp, sessionsCompleted, metricsCount: int (>= 0)
+//   - createdBy: string|null (optional, <= 80 chars)
+//   Subcollections:
+//     - metrics/{metricId}
+//     - notes/{noteId}
+//
+// Collection: targets
+// Document ID: {branchId}_{year}_{month}
+// Fields:
+//   - branchId: string (required, 1..80 chars)
+//   - branchName: string (required, 1..120 chars)
+//   - year: int (required, 2020..2100)
+//   - month: int (required, 1..12)
+//   - totalTarget: number (optional, 0..100000000; Director-only)
+//   - trainerTargets, trainerAchieved, trainerNames: map (optional, <= 200 entries)
+//   - updatedById, updatedByName: string|null (optional)
+//   - updatedAt: timestamp (optional)
+//
+// Collection: trainer_comments
+// Document ID: {commentId}
+// Fields:
+//   - branchId, trainerId, authorId: string (required, 1..80 chars)
+//   - authorName: string (required, 1..120 chars)
+//   - authorRole: string (required, 1..50 chars)
+//   - text: string (required, 1..2000 chars)
+//   - read: bool (required)
+//   - createdAt: timestamp (required)
+//
+// Collection: sessions
+// Document ID: {trainerId}_{yyyyMMdd}_{HH}
+// Fields:
+//   - trainerId, branchId, dayKey, type, status, ...
+//
+// Collection: requests
+// Document ID: {requestId}
+// Fields:
+//   - type: string (required: 'off_day_booking'|'leave'|'transfer'|'subscription_renewal'|'discount_unlock'|'client_transfer'|'schedule_change')
+//   - status: string (required: 'pending_*'|'approved'|'rejected'|'cancelled')
+//   - branchId, createdById, createdByName, createdByRole, createdAt, ...
+//
+// Collection: breaks
+// Document ID: {breakId}
+//
+// Collection: delegations
+// Document ID: {delegationId}
+// ===============================================================
+
 service cloud.firestore {
   match /databases/{db}/documents {
 
-    // ── Helpers ────────────────────────────────────────────────────
-    function signedIn() { return request.auth != null; }
-    function me() { return get(/databases/$(db)/documents/users/$(request.auth.uid)).data; }
-    function role() { return me().role; }
-    function active() { return me().get('active', true) == true; }
+    // ── Auth & Role Helpers ────────────────────────────────────────
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function hasProfile() {
+      return signedIn() && exists(/databases/$(db)/documents/users/$(request.auth.uid));
+    }
+
+    function me() {
+      return get(/databases/$(db)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function role() {
+      return me().role;
+    }
+
+    function active() {
+      return me().get('active', true) == true;
+    }
 
     function isCrew() {
-      return signedIn() && active() &&
+      return hasProfile() && active() &&
         role() in ['trainer', 'assistant', 'fitness_manager', 'fitness_director'];
     }
+
     function isTrainer()   { return isCrew() && role() == 'trainer'; }
     function isAssistant() { return isCrew() && role() == 'assistant'; }
     function isManager()   { return isCrew() && role() == 'fitness_manager'; }
     function isDirector()  { return isCrew() && role() == 'fitness_director'; }
-    function isMember()    { return signedIn() && active() && role() == 'client'; }
+    function isMember()    { return hasProfile() && active() && role() == 'client'; }
 
-    function myBranch() { return me().get('branchId', ''); }
-    function sameBranch(branchId) { return isDirector() || (isCrew() && myBranch() == branchId); }
-    function isMemberOf(clientId) { return isMember() && me().clientId == clientId; }
+    function myBranch() {
+      return me().get('branchId', '');
+    }
 
-    function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+    function sameBranch(branchId) {
+      return isDirector() || (isCrew() && myBranch() == branchId);
+    }
+
+    function isMemberOf(clientId) {
+      return isMember() && me().get('clientId', '') == clientId;
+    }
+
+    function changed() {
+      return request.resource.data.diff(resource.data).affectedKeys();
+    }
+
+    // ── Generic Type & Bounds Helpers ──────────────────────────────
+    function isValidStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptStr(data, field, maxLen) {
+      return !(field in data) || data[field] == null ||
+        (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isOptNum(data, field, minVal, maxVal) {
+      return !(field in data) || data[field] == null ||
+        (data[field] is number && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    function isOptInt(data, field, minVal, maxVal) {
+      return !(field in data) || data[field] == null ||
+        (data[field] is int && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    function isOptBool(data, field) {
+      return !(field in data) || data[field] == null || data[field] is bool;
+    }
+
+    function isOptTs(data, field) {
+      return !(field in data) || data[field] == null || data[field] is timestamp;
+    }
+
+    function isOptList(data, field, maxSize) {
+      return !(field in data) || data[field] == null ||
+        (data[field] is list && data[field].size() <= maxSize);
+    }
+
+    function isOptMap(data, field, maxSize) {
+      return !(field in data) || data[field] == null ||
+        (data[field] is map && data[field].size() <= maxSize);
+    }
+
+    // ── Domain Validators ──────────────────────────────────────────
+    function isValidUser(data) {
+      return data.keys().hasOnly([
+          'role', 'name', 'email', 'phone', 'gender', 'branchId', 'managerId',
+          'clientId', 'trainerId', 'active', 'schedule', 'coverTrainerIds',
+          'offDates', 'breakSplits', 'breakMinutesPerDay', 'discount15Unlocked',
+          'permissions', 'createdAt'
+        ])
+        && data.keys().hasAll(['role', 'name'])
+        && data.role in ['client', 'trainer', 'assistant', 'fitness_manager', 'fitness_director']
+        && isValidStr(data.name, 1, 120)
+        && isOptStr(data, 'email', 160)
+        && isOptStr(data, 'phone', 30)
+        && (!( 'gender' in data) || data.gender == null || data.gender in ['male', 'female'])
+        && isOptStr(data, 'branchId', 80)
+        && isOptStr(data, 'managerId', 80)
+        && isOptStr(data, 'clientId', 80)
+        && isOptStr(data, 'trainerId', 80)
+        && isOptBool(data, 'active')
+        && isOptMap(data, 'schedule', 10)
+        && isOptList(data, 'coverTrainerIds', 50)
+        && isOptList(data, 'offDates', 400)
+        && isOptInt(data, 'breakSplits', 1, 6)
+        && isOptInt(data, 'breakMinutesPerDay', 0, 240)
+        && isOptBool(data, 'discount15Unlocked')
+        && isOptMap(data, 'permissions', 10)
+        && isOptTs(data, 'createdAt');
+    }
+
+    function isValidBranch(data) {
+      return data.keys().hasOnly(['name', 'address', 'managerId', 'managerName', 'createdAt'])
+        && data.keys().hasAll(['name'])
+        && isValidStr(data.name, 1, 120)
+        && isOptStr(data, 'address', 300)
+        && isOptStr(data, 'managerId', 80)
+        && isOptStr(data, 'managerName', 120)
+        && isOptTs(data, 'createdAt');
+    }
+
+    function isValidSettings(data) {
+      return data.keys().hasOnly([
+          'instapayLink', 'instapayAccountName', 'oneToOnePrices', 'groupPrices', 'updatedAt'
+        ])
+        && isOptStr(data, 'instapayLink', 500)
+        && isOptStr(data, 'instapayAccountName', 150)
+        && isOptMap(data, 'oneToOnePrices', 20)
+        && isOptMap(data, 'groupPrices', 20)
+        && isOptTs(data, 'updatedAt');
+    }
+
+    function isValidClient(data) {
+      return data.keys().hasOnly([
+          'name', 'phone', 'trainerId', 'trainerName', 'branchId', 'age', 'gender',
+          'heightCm', 'weightKg', 'bmi', 'bodyFatPct', 'muscleMassKg',
+          'trainingType', 'goal', 'medicalNotes', 'authUid', 'subscriptionStatus',
+          'packageSessions', 'remainingSessions', 'packagePrice', 'discountPct',
+          'paidAmount', 'paymentMethod', 'qrToken', 'hasTransferRequest',
+          'pendingTransferReason', 'activatedAt', 'xp', 'sessionsCompleted',
+          'metricsCount', 'lastMetricAt', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasAll(['name', 'phone', 'trainerId', 'branchId', 'subscriptionStatus'])
+        && isValidStr(data.name, 1, 120)
+        && isValidStr(data.phone, 1, 30)
+        && isValidStr(data.trainerId, 1, 80)
+        && isOptStr(data, 'trainerName', 120)
+        && isValidStr(data.branchId, 0, 80)
+        && isOptInt(data, 'age', 1, 120)
+        && (!('gender' in data) || data.gender == null || data.gender in ['male', 'female'])
+        && isOptNum(data, 'heightCm', 30, 300)
+        && isOptNum(data, 'weightKg', 10, 500)
+        && isOptNum(data, 'bmi', 5, 150)
+        && isOptNum(data, 'bodyFatPct', 1, 80)
+        && isOptNum(data, 'muscleMassKg', 1, 200)
+        && (!('trainingType' in data) || data.trainingType == null || data.trainingType in ['one_to_one', 'group'])
+        && isOptStr(data, 'goal', 500)
+        && isOptStr(data, 'medicalNotes', 1000)
+        && isOptStr(data, 'authUid', 80)
+        && data.subscriptionStatus in ['pending_activation', 'active', 'expired']
+        && isOptInt(data, 'packageSessions', 0, 1000)
+        && isOptInt(data, 'remainingSessions', 0, 1000)
+        && isOptNum(data, 'packagePrice', 0, 1000000)
+        && isOptInt(data, 'discountPct', 0, 100)
+        && isOptNum(data, 'paidAmount', 0, 1000000)
+        && isOptStr(data, 'paymentMethod', 30)
+        && isOptStr(data, 'qrToken', 120)
+        && isOptBool(data, 'hasTransferRequest')
+        && isOptStr(data, 'pendingTransferReason', 500)
+        && isOptTs(data, 'activatedAt')
+        && isOptInt(data, 'xp', 0, 100000000)
+        && isOptInt(data, 'sessionsCompleted', 0, 100000)
+        && isOptInt(data, 'metricsCount', 0, 100000)
+        && isOptTs(data, 'lastMetricAt')
+        && isOptStr(data, 'createdBy', 80)
+        && isOptTs(data, 'createdAt')
+        && isOptTs(data, 'updatedAt');
+    }
+
+    function isValidMetric(data) {
+      return data.keys().hasOnly([
+          'date', 'weightKg', 'heightCm', 'bmi', 'bodyFatPct', 'bodyFatKg',
+          'muscleMassKg', 'bodyWaterKg', 'proteinKg', 'mineralKg', 'visceralFat',
+          'bmr', 'waistHipRatio', 'inbodyScore', 'notes',
+          'enteredBy', 'enteredByName', 'enteredByRole', 'editedBy', 'editedAt'
+        ])
+        && data.keys().hasAll(['date'])
+        && data.date is timestamp
+        && isOptNum(data, 'weightKg', 10, 500)
+        && isOptNum(data, 'heightCm', 30, 300)
+        && isOptNum(data, 'bmi', 5, 150)
+        && isOptNum(data, 'bodyFatPct', 1, 80)
+        && isOptNum(data, 'bodyFatKg', 0.5, 300)
+        && isOptNum(data, 'muscleMassKg', 1, 200)
+        && isOptNum(data, 'bodyWaterKg', 1, 200)
+        && isOptNum(data, 'proteinKg', 0.5, 100)
+        && isOptNum(data, 'mineralKg', 0.1, 50)
+        && isOptNum(data, 'visceralFat', 0, 50)
+        && isOptNum(data, 'bmr', 200, 10000)
+        && isOptNum(data, 'waistHipRatio', 0.3, 3.0)
+        && isOptNum(data, 'inbodyScore', 0, 150)
+        && isOptStr(data, 'notes', 1000)
+        && isOptStr(data, 'enteredBy', 80)
+        && isOptStr(data, 'enteredByName', 120)
+        && isOptStr(data, 'enteredByRole', 30)
+        && isOptStr(data, 'editedBy', 80)
+        && isOptTs(data, 'editedAt');
+    }
+
+    function isValidClientNote(data) {
+      return data.keys().hasOnly([
+          'text', 'authorId', 'authorName', 'createdAt', 'sessionId', 'sessionLabel'
+        ])
+        && data.keys().hasAll(['text', 'authorId', 'authorName', 'createdAt'])
+        && isValidStr(data.text, 1, 2000)
+        && isValidStr(data.authorId, 1, 80)
+        && isValidStr(data.authorName, 1, 120)
+        && data.createdAt is timestamp
+        && isOptStr(data, 'sessionId', 120)
+        && isOptStr(data, 'sessionLabel', 120);
+    }
+
+    function isValidTarget(data) {
+      return data.keys().hasOnly([
+          'branchId', 'branchName', 'year', 'month', 'totalTarget',
+          'trainerTargets', 'trainerAchieved', 'trainerNames',
+          'updatedById', 'updatedByName', 'updatedAt'
+        ])
+        && data.keys().hasAll(['branchId', 'branchName', 'year', 'month'])
+        && isValidStr(data.branchId, 1, 80)
+        && isValidStr(data.branchName, 1, 120)
+        && data.year is int && data.year >= 2020 && data.year <= 2100
+        && data.month is int && data.month >= 1 && data.month <= 12
+        && isOptNum(data, 'totalTarget', 0, 100000000)
+        && isOptMap(data, 'trainerTargets', 200)
+        && isOptMap(data, 'trainerAchieved', 200)
+        && isOptMap(data, 'trainerNames', 200)
+        && isOptStr(data, 'updatedById', 80)
+        && isOptStr(data, 'updatedByName', 120)
+        && isOptTs(data, 'updatedAt');
+    }
+
+    function isValidTrainerComment(data) {
+      return data.keys().hasOnly([
+          'branchId', 'trainerId', 'authorId', 'authorName', 'authorRole',
+          'text', 'read', 'createdAt'
+        ])
+        && data.keys().hasAll([
+          'branchId', 'trainerId', 'authorId', 'authorName', 'authorRole',
+          'text', 'read', 'createdAt'
+        ])
+        && isValidStr(data.branchId, 0, 80)
+        && isValidStr(data.trainerId, 1, 80)
+        && isValidStr(data.authorId, 1, 80)
+        && isValidStr(data.authorName, 1, 120)
+        && isValidStr(data.authorRole, 1, 50)
+        && isValidStr(data.text, 1, 2000)
+        && data.read is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSession(data) {
+      return data.keys().hasOnly([
+          'trainerId', 'trainerName', 'branchId', 'dayKey', 'hour', 'startAt',
+          'type', 'capacity', 'clientIds', 'clientNames', 'attendedIds',
+          'status', 'originalTrainerId', 'requestId', 'pendingClientIds',
+          'createdAt', 'createdBy', 'completedAt'
+        ])
+        && data.keys().hasAll(['trainerId', 'branchId', 'dayKey', 'hour', 'type', 'status'])
+        && isValidStr(data.trainerId, 1, 80)
+        && isOptStr(data, 'trainerName', 120)
+        && isValidStr(data.branchId, 0, 80)
+        && isValidStr(data.dayKey, 8, 20)
+        && data.hour is int && data.hour >= 0 && data.hour <= 23
+        && isOptTs(data, 'startAt')
+        && data.type in ['one_to_one', 'group']
+        && isOptInt(data, 'capacity', 1, 20)
+        && isOptList(data, 'clientIds', 20)
+        && isOptMap(data, 'clientNames', 20)
+        && isOptList(data, 'attendedIds', 20)
+        && data.status in ['pending', 'booked', 'completed', 'cancelled']
+        && isOptStr(data, 'originalTrainerId', 80)
+        && isOptStr(data, 'requestId', 120)
+        && isOptList(data, 'pendingClientIds', 20)
+        && isOptTs(data, 'createdAt')
+        && isOptStr(data, 'createdBy', 80)
+        && isOptTs(data, 'completedAt');
+    }
+
+    function isValidRequest(data) {
+      return data.keys().hasOnly([
+          'type', 'status', 'branchId', 'createdById', 'createdByName',
+          'createdByRole', 'createdAt', 'updatedAt', 'trainerId', 'trainerName',
+          'clientId', 'clientName', 'dayKey', 'hour', 'sessionType',
+          'coverTrainerId', 'coverTrainerName', 'fromDay', 'toDay', 'reason',
+          'breakApproverId', 'breakApproverName', 'targetUserId', 'targetUserName',
+          'toBranchId', 'toBranchName', 'toTrainerId', 'toTrainerName',
+          'transferPermanent', 'transferSessions', 'packageSessions',
+          'packagePrice', 'discountPct', 'finalAmount', 'paymentMethod',
+          'receiptUrl', 'convertedToCash', 'requestedShift', 'requestedStartHour',
+          'requestedEndHour', 'requestedDays', 'history', 'participantIds',
+          'cancelReason', 'joinsGroup', 'holdSessionId'
+        ])
+        && data.keys().hasAll([
+          'type', 'status', 'branchId', 'createdById', 'createdByName',
+          'createdByRole', 'createdAt'
+        ])
+        && data.type in [
+          'off_day_booking', 'leave', 'transfer', 'subscription_renewal',
+          'discount_unlock', 'client_transfer', 'schedule_change'
+        ]
+        && data.status in [
+          'pending_trainer', 'pending_member', 'pending_cover',
+          'pending_assistant', 'pending_manager', 'pending_director',
+          'approved', 'rejected', 'cancelled'
+        ]
+        && isValidStr(data.branchId, 0, 80)
+        && isValidStr(data.createdById, 1, 80)
+        && isValidStr(data.createdByName, 1, 120)
+        && isValidStr(data.createdByRole, 1, 30)
+        && data.createdAt is timestamp
+        && isOptTs(data, 'updatedAt')
+        && isOptStr(data, 'trainerId', 80)
+        && isOptStr(data, 'trainerName', 120)
+        && isOptStr(data, 'clientId', 80)
+        && isOptStr(data, 'clientName', 120)
+        && isOptStr(data, 'dayKey', 20)
+        && isOptInt(data, 'hour', 0, 23)
+        && isOptStr(data, 'sessionType', 30)
+        && isOptStr(data, 'coverTrainerId', 80)
+        && isOptStr(data, 'coverTrainerName', 120)
+        && isOptStr(data, 'fromDay', 20)
+        && isOptStr(data, 'toDay', 20)
+        && isOptStr(data, 'reason', 1000)
+        && isOptStr(data, 'breakApproverId', 80)
+        && isOptStr(data, 'breakApproverName', 120)
+        && isOptStr(data, 'targetUserId', 80)
+        && isOptStr(data, 'targetUserName', 120)
+        && isOptStr(data, 'toBranchId', 80)
+        && isOptStr(data, 'toBranchName', 120)
+        && isOptStr(data, 'toTrainerId', 80)
+        && isOptStr(data, 'toTrainerName', 120)
+        && isOptBool(data, 'transferPermanent')
+        && isOptInt(data, 'transferSessions', 0, 1000)
+        && isOptInt(data, 'packageSessions', 0, 1000)
+        && isOptNum(data, 'packagePrice', 0, 1000000)
+        && isOptInt(data, 'discountPct', 0, 100)
+        && isOptNum(data, 'finalAmount', 0, 1000000)
+        && isOptStr(data, 'paymentMethod', 30)
+        && isOptStr(data, 'receiptUrl', 1000)
+        && isOptBool(data, 'convertedToCash')
+        && isOptStr(data, 'requestedShift', 30)
+        && isOptInt(data, 'requestedStartHour', 0, 24)
+        && isOptInt(data, 'requestedEndHour', 0, 24)
+        && isOptList(data, 'requestedDays', 7)
+        && isOptList(data, 'history', 50)
+        && isOptList(data, 'participantIds', 20)
+        && isOptStr(data, 'cancelReason', 1000)
+        && isOptBool(data, 'joinsGroup')
+        && isOptStr(data, 'holdSessionId', 120);
+    }
+
+    function isValidBreak(data) {
+      return data.keys().hasOnly([
+          'trainerId', 'trainerName', 'branchId', 'dayKey', 'status',
+          'requestedAt', 'plannedMinutes', 'decidedById', 'decidedByName',
+          'startedAt', 'endedAt'
+        ])
+        && data.keys().hasAll([
+          'trainerId', 'trainerName', 'branchId', 'dayKey', 'status',
+          'requestedAt', 'plannedMinutes'
+        ])
+        && isValidStr(data.trainerId, 1, 80)
+        && isValidStr(data.trainerName, 1, 120)
+        && isValidStr(data.branchId, 0, 80)
+        && isValidStr(data.dayKey, 8, 20)
+        && data.status in ['pending', 'active', 'completed', 'rejected']
+        && data.requestedAt is timestamp
+        && data.plannedMinutes is int && data.plannedMinutes >= 1 && data.plannedMinutes <= 240
+        && isOptStr(data, 'decidedById', 80)
+        && isOptStr(data, 'decidedByName', 120)
+        && isOptTs(data, 'startedAt')
+        && isOptTs(data, 'endedAt');
+    }
+
+    function isValidDelegation(data) {
+      return data.keys().hasOnly([
+          'branchId', 'delegateId', 'delegateName', 'fromDay', 'toDay',
+          'createdById', 'createdByName', 'reason', 'leaveRequestId',
+          'active', 'createdAt'
+        ])
+        && data.keys().hasAll([
+          'branchId', 'delegateId', 'delegateName', 'fromDay', 'toDay',
+          'createdById', 'createdByName', 'active'
+        ])
+        && isValidStr(data.branchId, 0, 80)
+        && isValidStr(data.delegateId, 1, 80)
+        && isValidStr(data.delegateName, 1, 120)
+        && isValidStr(data.fromDay, 8, 20)
+        && isValidStr(data.toDay, 8, 20)
+        && isValidStr(data.createdById, 1, 80)
+        && isValidStr(data.createdByName, 1, 120)
+        && isOptStr(data, 'reason', 500)
+        && isOptStr(data, 'leaveRequestId', 120)
+        && data.active is bool
+        && isOptTs(data, 'createdAt');
+    }
 
     // ── Profiles ───────────────────────────────────────────────────
     match /users/{uid} {
@@ -35,26 +539,40 @@ service cloud.firestore {
       allow read: if signedIn() &&
         (request.auth.uid == uid || isCrew() || resource.data.role != 'client');
 
-      allow create: if isDirector()
+      allow create: if isValidUser(request.resource.data) && (
+        isDirector()
         || (isManager() && request.resource.data.branchId == myBranch()
             && request.resource.data.role in ['trainer', 'assistant'])
-        // Member login profile created when a PIN is generated.
+        // Crew creates member login profile.
         || (isCrew() && request.resource.data.role == 'client'
-            && sameBranch(request.resource.data.branchId));
+            && sameBranch(request.resource.data.branchId))
+        // Member self-registration via coach QR (scoped to their own newly created client doc).
+        || (signedIn() && request.auth.uid == uid
+            && request.resource.data.role == 'client'
+            && request.resource.data.active == true
+            && request.resource.data.get('discount15Unlocked', false) == false
+            && request.resource.data.clientId is string
+            && getAfter(/databases/$(db)/documents/clients/$(request.resource.data.clientId)).data.authUid == request.auth.uid)
+      );
 
-      allow update: if isDirector()
+      allow update: if isValidUser(request.resource.data) && (
+        isDirector()
         || (isManager() && resource.data.branchId == myBranch()
             && request.resource.data.role == resource.data.role
-            && resource.data.role != 'fitness_director')
-        // Trainers edit their own schedule / cover list.
+            && resource.data.role != 'fitness_director'
+            && request.resource.data.get('branchId', '') == resource.data.get('branchId', '')
+            && request.resource.data.get('discount15Unlocked', false) == resource.data.get('discount15Unlocked', false))
+        // Trainers / crew edit their own schedule / cover / profile fields (never role or discount15Unlocked).
         || (request.auth.uid == uid && isCrew() && changed().hasOnly(
             ['schedule', 'coverTrainerIds', 'offDates', 'breakSplits', 'name', 'phone', 'gender']))
         // Assistants can tune trainer schedules in their branch.
         || (isAssistant() && resource.data.role == 'trainer'
             && resource.data.branchId == myBranch()
             && changed().hasOnly(['schedule', 'coverTrainerIds', 'offDates', 'breakSplits']))
-        // Crew keeps member login profiles in sync.
-        || (isCrew() && resource.data.role == 'client' && sameBranch(resource.data.branchId));
+        // Crew keeps member login profiles in sync during profile edits / transfers.
+        || (isCrew() && resource.data.role == 'client' && sameBranch(resource.data.branchId)
+            && changed().hasOnly(['trainerId', 'branchId', 'name', 'gender']))
+      );
 
       allow delete: if isDirector();
     }
@@ -62,49 +580,138 @@ service cloud.firestore {
     // ── Branches ───────────────────────────────────────────────────
     match /branches/{branchId} {
       allow read: if signedIn();
-      allow write: if isDirector();
+      allow create, update: if isDirector() && isValidBranch(request.resource.data);
+      allow delete: if isDirector();
+    }
+
+    // ── Settings (app_config: InstaPay link & package prices) ──────
+    match /settings/{docId} {
+      allow read: if signedIn();
+      allow create, update: if isDirector() && isValidSettings(request.resource.data);
+      allow delete: if isDirector();
     }
 
     // ── Members ────────────────────────────────────────────────────
     match /clients/{clientId} {
       allow read: if isCrew() || isMemberOf(clientId);
-      allow create: if isCrew() && sameBranch(request.resource.data.branchId);
-      allow update: if (isCrew() && sameBranch(resource.data.branchId))
+
+      allow create: if isValidClient(request.resource.data) && (
+        (isCrew() && sameBranch(request.resource.data.branchId))
+        || (signedIn()
+            && request.resource.data.authUid == request.auth.uid
+            && request.resource.data.subscriptionStatus == 'pending_activation'
+            && request.resource.data.packageSessions == 0
+            && request.resource.data.remainingSessions == 0
+            && request.resource.data.paidAmount == 0
+            && request.resource.data.get('discountPct', 0) == 0
+            && request.resource.data.get('xp', 0) == 0
+            && request.resource.data.get('sessionsCompleted', 0) == 0)
+      );
+
+      allow update: if isValidClient(request.resource.data) && (
+        (isCrew() && sameBranch(resource.data.branchId) && sameBranch(request.resource.data.branchId))
         || (isMemberOf(clientId) && changed().hasOnly([
             'weightKg', 'heightCm', 'bmi', 'bodyFatPct', 'muscleMassKg',
-            'metricsCount', 'xp', 'lastMetricAt']));
-      allow delete: if isManager() && resource.data.branchId == myBranch() || isDirector();
+            'metricsCount', 'xp', 'lastMetricAt'])
+            && request.resource.data.get('xp', 0) >= resource.data.get('xp', 0)
+            && request.resource.data.get('xp', 0) <= resource.data.get('xp', 0) + 20
+            && math.abs(request.resource.data.get('metricsCount', 0) - resource.data.get('metricsCount', 0)) <= 1)
+      );
+
+      allow delete: if (isManager() && resource.data.branchId == myBranch()) || isDirector();
 
       match /metrics/{metricId} {
         allow read: if isCrew() || isMemberOf(clientId);
-        allow create: if isCrew() || isMemberOf(clientId);
-        allow update, delete: if isCrew()
+        allow create: if isValidMetric(request.resource.data) && (
+          isCrew()
+          || isMemberOf(clientId)
+          || (signedIn() && getAfter(/databases/$(db)/documents/clients/$(clientId)).data.authUid == request.auth.uid)
+        );
+        allow update: if isValidMetric(request.resource.data) && (
+          isCrew()
+          || (isMemberOf(clientId) && resource.data.enteredBy == request.auth.uid)
+        );
+        allow delete: if isCrew()
           || (isMemberOf(clientId) && resource.data.enteredBy == request.auth.uid);
       }
 
       // Coach notes are private to the crew.
       match /notes/{noteId} {
         allow read: if isCrew();
-        allow create: if isCrew() && request.resource.data.authorId == request.auth.uid;
+        allow create: if isCrew()
+          && request.resource.data.authorId == request.auth.uid
+          && isValidClientNote(request.resource.data);
         allow delete: if isCrew() && resource.data.authorId == request.auth.uid;
       }
     }
 
-    // Member PINs: crew only.
-    match /client_secrets/{clientId} {
-      allow read, write: if isCrew();
+    // ── Targets ────────────────────────────────────────────────────
+    match /targets/{targetId} {
+      allow read: if isDirector()
+        || (isCrew() && (resource == null || sameBranch(resource.data.branchId)));
+
+      allow create: if isValidTarget(request.resource.data) && (
+        isDirector()
+        || ((isManager() || isAssistant())
+            && sameBranch(request.resource.data.branchId)
+            && !request.resource.data.keys().hasAny(['totalTarget']))
+        || (isTrainer()
+            && sameBranch(request.resource.data.branchId)
+            && request.resource.data.keys().hasOnly([
+              'branchId', 'branchName', 'year', 'month',
+              'trainerNames', 'trainerAchieved', 'updatedAt']))
+      );
+
+      allow update: if isValidTarget(request.resource.data) && (
+        isDirector()
+        || ((isManager() || isAssistant())
+            && sameBranch(resource.data.branchId)
+            && request.resource.data.branchId == resource.data.branchId
+            && (!request.resource.data.keys().hasAny(['totalTarget'])
+                || request.resource.data.totalTarget == resource.data.totalTarget)
+            && changed().hasOnly([
+              'trainerTargets', 'trainerNames', 'updatedById', 'updatedByName',
+              'updatedAt', 'branchId', 'branchName', 'year', 'month', 'trainerAchieved']))
+        || (isTrainer()
+            && sameBranch(resource.data.branchId)
+            && changed().hasOnly(['trainerAchieved', 'trainerNames', 'updatedAt']))
+      );
+
+      allow delete: if isDirector();
+    }
+
+    // ── Trainer Comments ───────────────────────────────────────────
+    match /trainer_comments/{commentId} {
+      allow read: if isDirector()
+        || (isManager() && sameBranch(resource.data.branchId))
+        || (isTrainer() && resource.data.trainerId == request.auth.uid);
+
+      allow create: if isValidTrainerComment(request.resource.data)
+        && (isDirector() || (isManager() && sameBranch(request.resource.data.branchId)))
+        && request.resource.data.authorId == request.auth.uid;
+
+      allow update: if isValidTrainerComment(request.resource.data)
+        && isTrainer()
+        && resource.data.trainerId == request.auth.uid
+        && changed().hasOnly(['read'])
+        && request.resource.data.read is bool;
+
+      allow delete: if isDirector() || (isCrew() && resource.data.authorId == request.auth.uid);
     }
 
     // ── Sessions (hour slots) ──────────────────────────────────────
     match /sessions/{sessionId} {
       allow read: if signedIn();
 
-      allow create: if isCrew()
+      allow create: if isValidSession(request.resource.data) && (
+        isCrew()
         || (isMember()
             && request.resource.data.clientIds == [me().clientId]
-            && request.resource.data.trainerId == me().trainerId);
+            && request.resource.data.trainerId == me().trainerId)
+      );
 
-      allow update: if isCrew()
+      allow update: if isValidSession(request.resource.data) && (
+        isCrew()
         || (isMember() && changed().hasOnly(['clientIds', 'clientNames', 'pendingClientIds']) && (
             // join an open group
             (resource.data.type == 'group'
@@ -114,7 +721,8 @@ service cloud.firestore {
             // leave
             || resource.data.clientIds.toSet()
                  .difference(request.resource.data.clientIds.toSet()) == [me().clientId].toSet()
-          ));
+          ))
+      );
 
       allow delete: if isCrew()
         || (isMember() && resource.data.clientIds == [me().clientId]);
@@ -134,33 +742,70 @@ service cloud.firestore {
         || (isCrew() && (resource.data.branchId == myBranch()
                          || resource.data.trainerId == request.auth.uid)));
 
-      allow create: if signedIn() && request.resource.data.createdById == request.auth.uid
-        && request.auth.uid in request.resource.data.get('participantIds', [request.auth.uid]);
+      allow create: if signedIn()
+        && isValidRequest(request.resource.data)
+        && request.resource.data.createdById == request.auth.uid
+        && request.auth.uid in request.resource.data.get('participantIds', [request.auth.uid])
+        && (isDirector() || request.resource.data.status.matches('pending_.*'));
 
-      allow update: if isDirector()
-        || (isCrew() && (resource.data.branchId == myBranch()
-                         || resource.data.trainerId == request.auth.uid
-                         || resource.data.get('coverTrainerId', '') == request.auth.uid))
-        // Requester: cancel while pending, or answer the "join the group?" step.
-        || (resource.data.createdById == request.auth.uid && (
-              (resource.data.status.matches('pending_.*')
-                && request.resource.data.status == 'cancelled')
-              || (resource.data.status == 'pending_member'
-                && request.resource.data.status in ['pending_cover', 'cancelled'])));
+      allow update: if isValidRequest(request.resource.data)
+        && request.resource.data.createdById == resource.data.createdById
+        && request.resource.data.type == resource.data.type
+        && request.resource.data.createdAt == resource.data.createdAt
+        && (
+          isDirector()
+          || (isCrew()
+              && !(request.auth.uid == resource.data.createdById
+                   && resource.data.type in ['discount_unlock', 'schedule_change', 'leave'])
+              && resource.data.type != 'discount_unlock'
+              && (
+                ((isManager()
+                  || (isAssistant()
+                      && (resource.data.type != 'client_transfer'
+                          || me().get('permissions', {}).get('approveMemberTransfer', false) == true)))
+                 && resource.data.branchId == myBranch())
+                || (resource.data.type in ['off_day_booking', 'subscription_renewal']
+                    && (resource.data.get('trainerId', '') == request.auth.uid
+                        || resource.data.get('coverTrainerId', '') == request.auth.uid))
+              ))
+          // Requester: cancel while pending, or answer the "join the group?" step.
+          || (resource.data.createdById == request.auth.uid && (
+                (resource.data.status.matches('pending_.*')
+                  && request.resource.data.status == 'cancelled')
+                || (resource.data.status == 'pending_member'
+                  && request.resource.data.status in ['pending_cover', 'cancelled'])))
+        );
     }
 
     // ── Breaks ─────────────────────────────────────────────────────
     match /breaks/{breakId} {
       allow read: if isCrew();
-      allow create: if isTrainer() && request.resource.data.trainerId == request.auth.uid;
-      allow update: if isCrew() && sameBranch(resource.data.branchId);
+      allow create: if isTrainer()
+        && request.resource.data.trainerId == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && isValidBreak(request.resource.data);
+      allow update: if isCrew()
+        && sameBranch(resource.data.branchId)
+        && isValidBreak(request.resource.data)
+        && (resource.data.trainerId != request.auth.uid
+            || request.resource.data.status == 'completed');
       allow delete: if isCrew() && resource.data.trainerId == request.auth.uid;
     }
 
     match /delegations/{delegationId} {
       allow read: if isCrew();
-      allow create, update: if isDirector() || isManager()
-        || (isAssistant() && me().get('permissions', {}).get('delegateBreakApprover', false) == true);
+      allow create, update: if isValidDelegation(request.resource.data) && (
+        isDirector()
+        || (isManager() && sameBranch(request.resource.data.branchId))
+        || (isAssistant()
+            && sameBranch(request.resource.data.branchId)
+            && me().get('permissions', {}).get('delegateBreakApprover', false) == true)
+      );
+    }
+
+    // ── Default Deny ───────────────────────────────────────────────
+    match /{document=**} {
+      allow read, write: if false;
     }
   }
 }

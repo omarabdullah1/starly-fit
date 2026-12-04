@@ -8,7 +8,7 @@ import '../../../../core/widgets/hud_card.dart';
 import '../../../../core/widgets/hud_common.dart';
 import '../../data/models/client.dart';
 
-/// Member row in the crew list ("Layla Ramsey · Lvl 2 · Current streak").
+/// Member row in the crew list with subscription & transfer indicators.
 class ClientTile extends StatelessWidget {
   const ClientTile({
     super.key,
@@ -26,22 +26,57 @@ class ClientTile extends StatelessWidget {
     final isGroup = client.trainingType == TrainingType.group;
     return HudCard(
       onTap: onTap,
+      highlighted: client.subscriptionStatus.isPending || client.hasTransferRequest,
+      accent: client.hasTransferRequest
+          ? AppColors.warning
+          : client.subscriptionStatus.isPending
+          ? AppColors.info
+          : null,
       padding: EdgeInsets.all(12.r),
       child: Row(
         children: [
-          InitialsAvatar(initials: client.initials, gender: client.gender, online: client.hasPin),
+          InitialsAvatar(
+            initials: client.initials,
+            gender: client.gender,
+            online: client.subscriptionStatus.isActive,
+          ),
           SizedBox(width: 12.w),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(client.name, style: AppTypography.label.copyWith(fontSize: 14)),
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        client.name,
+                        style: AppTypography.label.copyWith(fontSize: 14),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    if (client.hasTransferRequest) ...[
+                      SizedBox(width: 6.w),
+                      const HudBadge(
+                        text: 'Transfer Req',
+                        color: AppColors.warning,
+                        icon: Icons.swap_horiz_rounded,
+                      ),
+                    ],
+                    if (client.subscriptionStatus.isPending) ...[
+                      SizedBox(width: 6.w),
+                      const HudBadge(text: 'Pending', color: AppColors.info),
+                    ],
+                  ],
+                ),
                 SizedBox(height: 2.h),
                 Text(
                   [
-                    'Lvl ${client.level}',
+                    if (client.packageSessions > 0)
+                      '${client.remainingSessions}/${client.packageSessions} left'
+                    else
+                      'No plan',
                     if (client.bmi != null) 'BMI ${BodyMath.fmt(client.bmi)}',
-                    '${client.sessionsCompleted} sessions',
+                    '${client.sessionsCompleted} done',
                     if (showTrainer && client.trainerName != null) client.trainerName!,
                   ].join(' · '),
                   style: AppTypography.caption,

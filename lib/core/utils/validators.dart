@@ -20,11 +20,6 @@ abstract final class Validators {
     return digits.length < 8 ? 'Enter a valid phone number' : null;
   }
 
-  static String? pin(String? v) {
-    final digits = (v ?? '').replaceAll(RegExp(r'\D'), '');
-    return digits.length == 6 ? null : 'PIN must be 6 digits';
-  }
-
   static String? number(
     String? v, {
     String field = 'Value',

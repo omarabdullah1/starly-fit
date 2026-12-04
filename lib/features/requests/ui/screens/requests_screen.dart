@@ -15,6 +15,7 @@ import '../../../auth/data/models/app_user.dart';
 import '../../../booking/data/models/training_session.dart';
 import '../../../booking/data/repositories/booking_repository.dart';
 import '../../../clients/data/models/client.dart';
+import '../../../clients/data/models/subscription_package.dart';
 import '../../../team/data/repositories/team_repository.dart';
 import '../../data/models/app_request.dart';
 import '../../data/models/request_policy.dart';
@@ -83,15 +84,22 @@ class RequestsScreen extends StatelessWidget {
                       itemBuilder: (context, i) {
                         final r = list[i];
                         final memberStep = r.status == RequestStatus.pendingMember;
+                        final renewalStep = r.type == RequestType.subscriptionRenewal;
                         return RequestCard(
                           request: r,
                           canAct: RequestPolicy.canAct(r, viewer),
                           canCancel: RequestPolicy.canCancel(r, viewer),
+                          canConvertToCash: RequestPolicy.canConvertInstaPayToCash(r, viewer),
                           busy: state.busyId == r.id,
-                          approveLabel: memberStep ? 'JOIN GROUP' : 'APPROVE',
+                          approveLabel: memberStep
+                              ? 'JOIN GROUP'
+                              : renewalStep
+                              ? 'CONFIRM & ACTIVATE'
+                              : 'APPROVE',
                           rejectLabel: memberStep ? 'NO THANKS' : 'DECLINE',
                           onApprove: () => _approve(context, cubit, r, viewer),
                           onReject: () => _reject(context, cubit, r),
+                          onConvertToCash: () => _convertToCash(context, cubit, r),
                           onCancel: () async {
                             final ok = await confirmHud(
                               context,
@@ -118,12 +126,28 @@ class RequestsScreen extends StatelessWidget {
       ? ''
       : '${DateX.pretty(DateX.parseDay(r.dayKey!))} · ${DateX.hourRange(r.hour ?? 0)}';
 
+  Future<void> _convertToCash(BuildContext context, RequestsCubit cubit, AppRequest r) async {
+    final ok = await confirmHud(
+      context,
+      title: 'Convert to Cash',
+      message:
+          'Reject InstaPay payment for ${r.clientName ?? 'this member'} and switch this renewal to Cash?',
+      confirm: 'Convert to Cash',
+    );
+    if (ok) await cubit.convertInstaPayToCash(r);
+  }
+
   Future<void> _approve(
     BuildContext context,
     RequestsCubit cubit,
     AppRequest r,
     AppUser viewer,
   ) async {
+    if (r.type == RequestType.subscriptionRenewal) {
+      await _approveRenewal(context, cubit, r, viewer);
+      return;
+    }
+
     switch (r.status) {
       case RequestStatus.pendingTrainer:
         final cover = await _pickCover(context, viewer, r);
@@ -169,6 +193,71 @@ class RequestsScreen extends StatelessWidget {
     }
   }
 
+  Future<void> _approveRenewal(
+    BuildContext context,
+    RequestsCubit cubit,
+    AppRequest r,
+    AppUser viewer,
+  ) async {
+    int discount = r.discountPct;
+    final can15 = viewer.discount15Unlocked || viewer.role.isDirector;
+    final basePrice = r.packagePrice ?? 0;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) {
+          final finalAmount = GymAppConfig.discounted(basePrice, discount);
+          return AlertDialog(
+            title: Text('CONFIRM RENEWAL', style: AppTypography.hudTitle),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${r.clientName ?? 'Member'} · ${r.packageSessions ?? 0} sessions (${r.paymentMethod?.toUpperCase() ?? 'CASH'})',
+                  style: AppTypography.bodyMedium,
+                ),
+                SizedBox(height: 12.h),
+                Text('APPLY DISCOUNT', style: AppTypography.hudLabel),
+                SizedBox(height: 6.h),
+                Wrap(
+                  spacing: 6.w,
+                  children: [
+                    for (final d in kDiscountTiers)
+                      ChoiceChip(
+                        label: Text(d == 15 && !can15 ? '15% 🔒' : '$d%'),
+                        selected: discount == d,
+                        onSelected: (_) async {
+                          if (d == 15 && !can15) {
+                            await cubit.createDiscountUnlock();
+                            return;
+                          }
+                          setDlg(() => discount = d);
+                        },
+                      ),
+                  ],
+                ),
+                SizedBox(height: 12.h),
+                Text(
+                  'Final Amount: ${finalAmount.toStringAsFixed(0)} EGP (counts toward target)',
+                  style: AppTypography.label.copyWith(color: AppColors.primary),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('CANCEL')),
+              TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('CONFIRM')),
+            ],
+          );
+        },
+      ),
+    );
+    if (confirmed == true) {
+      await cubit.decide(r, approve: true, discountPct: discount);
+    }
+  }
+
   Future<void> _reject(BuildContext context, RequestsCubit cubit, AppRequest r) async {
     if (r.status == RequestStatus.pendingMember) {
       final ok = await confirmHud(
@@ -201,7 +290,7 @@ class RequestsScreen extends StatelessWidget {
               ),
             TextField(
               controller: note,
-              decoration: const InputDecoration(hintText: 'Reason (shown to the member)'),
+              decoration: const InputDecoration(hintText: 'Reason (shown to the requester)'),
             ),
           ],
         ),
@@ -220,8 +309,6 @@ class RequestsScreen extends StatelessWidget {
     if (ok == true) await cubit.decide(r, approve: false, note: text.isEmpty ? null : text);
   }
 
-  /// Trainer picks who covers the session from their cover list (falls back
-  /// to every trainer in the branch), seeing each one's state at that hour.
   Future<AppUser?> _pickCover(BuildContext context, AppUser trainer, AppRequest r) async {
     final crew = await getIt<TeamRepository>().fetchCrew(branchId: trainer.branchId);
     final trainers = crew.where((u) => u.role.isTrainer && u.uid != trainer.uid).toList();

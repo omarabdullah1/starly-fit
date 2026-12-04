@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -8,39 +6,14 @@ import 'package:go_router/go_router.dart';
 import '../../../../core/routing/app_routes.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_typography.dart';
-import '../../../../core/widgets/avatar_stage.dart';
 import '../../../../core/widgets/hud_background.dart';
+import '../../../../core/widgets/hud_card.dart';
 import '../../../../core/widgets/neon_button.dart';
-import '../../data/models/user_role.dart';
 import '../widgets/gym_logo.dart';
 
-/// Entry: alternating male / female avatar + crew vs member login.
-class WelcomeScreen extends StatefulWidget {
+/// Entry: GYMICS hero branding + Member Login / Join via Coach QR / Crew Login.
+class WelcomeScreen extends StatelessWidget {
   const WelcomeScreen({super.key});
-
-  @override
-  State<WelcomeScreen> createState() => _WelcomeScreenState();
-}
-
-class _WelcomeScreenState extends State<WelcomeScreen> {
-  Gender _gender = Gender.male;
-  Timer? _timer;
-
-  @override
-  void initState() {
-    super.initState();
-    _timer = Timer.periodic(const Duration(seconds: 8), (_) {
-      if (mounted) {
-        setState(() => _gender = _gender == Gender.male ? Gender.female : Gender.male);
-      }
-    });
-  }
-
-  @override
-  void dispose() {
-    _timer?.cancel();
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -52,58 +25,85 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
             padding: EdgeInsets.symmetric(horizontal: 24.w),
             child: Column(
               children: [
-                SizedBox(height: 12.h),
+                SizedBox(height: 16.h),
                 Row(
                   children: [
                     const GymLogo(size: 36),
                     SizedBox(width: 10.w),
-                    Text('STARLY FIT', style: AppTypography.hudTitle),
+                    const GymicsWordmark(fontSize: 20, showTagline: false, centered: false),
                   ],
                 ).animate().fadeIn(duration: 400.ms),
-                Expanded(
-                  child: AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 700),
-                    switchInCurve: Curves.easeOut,
-                    transitionBuilder: (child, anim) => FadeTransition(
-                      opacity: anim,
-                      child: ScaleTransition(
-                        scale: Tween(begin: 0.94, end: 1.0).animate(anim),
-                        child: child,
-                      ),
-                    ),
-                    child: Center(
-                      key: ValueKey(_gender),
-                      child: AvatarStage(gender: _gender, height: 0.42.sh, interactive: false),
-                    ),
+                const Spacer(),
+                Container(
+                  padding: EdgeInsets.symmetric(horizontal: 22.w, vertical: 28.h),
+                  decoration: BoxDecoration(
+                    gradient: AppColors.cardGradient,
+                    borderRadius: BorderRadius.circular(18.r),
+                    border: Border.all(color: AppColors.primary.withValues(alpha: 0.4)),
+                    boxShadow: const [BoxShadow(color: AppColors.glow, blurRadius: 28)],
                   ),
-                ),
-                Text(
-                  'LEVEL UP',
-                  style: AppTypography.hudDisplay.copyWith(color: AppColors.primary),
-                ).animate().fadeIn(delay: 200.ms).slideY(begin: 0.3),
-                Text(
-                  'YOUR BODY',
-                  style: AppTypography.hudDisplay,
-                ).animate().fadeIn(delay: 320.ms).slideY(begin: 0.3),
-                SizedBox(height: 10.h),
-                Text(
-                  'Sessions, progress and your coach — in one place.',
-                  textAlign: TextAlign.center,
-                  style: AppTypography.subtitle,
-                ).animate().fadeIn(delay: 450.ms),
-                SizedBox(height: 26.h),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const GymLogo(size: 72),
+                      SizedBox(height: 18.h),
+                      const GymicsWordmark(fontSize: 38, showTagline: true),
+                      SizedBox(height: 14.h),
+                      Text(
+                        'Training, subscriptions, targets and coaching — all in one system.',
+                        textAlign: TextAlign.center,
+                        style: AppTypography.subtitle,
+                      ),
+                    ],
+                  ),
+                ).animate().fadeIn(delay: 180.ms).scale(begin: const Offset(0.95, 0.95)),
+                const Spacer(),
+                HudCard(
+                  highlighted: true,
+                  onTap: () => context.push(AppRoutes.memberQrJoin),
+                  padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 14.h),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 42.r,
+                        height: 42.r,
+                        decoration: BoxDecoration(
+                          color: AppColors.primarySoft,
+                          borderRadius: BorderRadius.circular(10.r),
+                          border: Border.all(color: AppColors.primary),
+                        ),
+                        child: Icon(Icons.qr_code_scanner_rounded, color: AppColors.primary, size: 22.r),
+                      ),
+                      SizedBox(width: 12.w),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('NEW MEMBER? JOIN VIA QR', style: AppTypography.hudTitle),
+                            Text(
+                              'Scan your coach\'s QR code to register',
+                              style: AppTypography.caption,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Icon(Icons.chevron_right_rounded, color: AppColors.primary),
+                    ],
+                  ),
+                ).animate().fadeIn(delay: 350.ms).slideY(begin: 0.25),
+                SizedBox(height: 14.h),
                 NeonButton(
                   label: 'Member Login',
                   icon: Icons.person_rounded,
                   onPressed: () => context.push(AppRoutes.memberLogin),
-                ).animate().fadeIn(delay: 550.ms).slideY(begin: 0.4),
+                ).animate().fadeIn(delay: 450.ms).slideY(begin: 0.35),
                 SizedBox(height: 12.h),
                 NeonButton(
                   label: 'Crew Login',
                   icon: Icons.badge_rounded,
                   variant: NeonVariant.ghost,
                   onPressed: () => context.push(AppRoutes.crewLogin),
-                ).animate().fadeIn(delay: 650.ms).slideY(begin: 0.4),
+                ).animate().fadeIn(delay: 550.ms).slideY(begin: 0.35),
                 SizedBox(height: 20.h),
               ],
             ),

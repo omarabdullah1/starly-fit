@@ -1,0 +1,54 @@
+rules_version = '2';
+
+// ===============================================================
+// GYMICS (Starly Fit) Cloud Storage Security Rules
+// ===============================================================
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function userDoc() {
+      return firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function hasUserDoc() {
+      return signedIn() && firestore.exists(/databases/(default)/documents/users/$(request.auth.uid));
+    }
+
+    function isActive() {
+      return hasUserDoc() && userDoc().get('active', true) == true;
+    }
+
+    function isCrew() {
+      return isActive() &&
+        userDoc().role in ['trainer', 'assistant', 'fitness_manager', 'fitness_director'];
+    }
+
+    function isDirector() {
+      return isActive() && userDoc().role == 'fitness_director';
+    }
+
+    function isMemberOf(clientId) {
+      return isActive() && userDoc().role == 'client' && userDoc().get('clientId', '') == clientId;
+    }
+
+    // InstaPay subscription renewal screenshots uploaded by members/crew.
+    match /renewal_receipts/{clientId}/{fileName} {
+      allow read: if isCrew() || isMemberOf(clientId);
+      allow create: if (isCrew() || isMemberOf(clientId))
+        && request.resource != null
+        && request.resource.size < 10 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+      allow update: if false;
+      allow delete: if isDirector();
+    }
+
+    // Default deny for all other paths.
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

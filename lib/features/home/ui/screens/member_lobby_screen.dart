@@ -2,18 +2,22 @@ import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:go_router/go_router.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
+import '../../../../core/routing/app_routes.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../../core/utils/body_math.dart';
 import '../../../../core/utils/date_x.dart';
+import '../../../../core/utils/qr_payload.dart';
 import '../../../../core/utils/view_status.dart';
-import '../../../../core/widgets/avatar_stage.dart';
 import '../../../../core/widgets/hud_card.dart';
 import '../../../../core/widgets/hud_common.dart';
 import '../../../../core/widgets/hud_toggle.dart';
 import '../../../../core/widgets/level_header.dart';
 import '../../../../core/widgets/neon_button.dart';
+import '../../../../core/widgets/qr_scanner_sheet.dart';
 import '../../../../core/widgets/stat_ring.dart';
 import '../../../clients/data/models/client.dart';
 import '../../logic/member_home_cubit.dart';
@@ -48,11 +52,95 @@ class _MemberLobbyScreenState extends State<MemberLobbyScreen> {
           children: [
             if (client.createdAt != null)
               Text('Joined ${DateX.pretty(client.createdAt!)}', style: AppTypography.caption),
-            Text(
-              'HI. ${client.name.split(' ').first.toUpperCase()}',
-              style: AppTypography.hudHeadline,
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'HI. ${client.name.split(' ').first.toUpperCase()}',
+                    style: AppTypography.hudHeadline,
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'My Pass QR',
+                  onPressed: () => showQrDialog(
+                    context,
+                    title: 'My Member QR',
+                    subtitle: 'Show this code to your coach to activate your plan or check in.',
+                    qrWidget: QrImageView(
+                      data: QrPayload.memberPass(client.id),
+                      size: 200,
+                    ),
+                  ),
+                  icon: const Icon(Icons.qr_code_2_rounded, color: AppColors.primary),
+                ),
+              ],
             ).hudIn(0),
-            SizedBox(height: 12.h),
+            SizedBox(height: 10.h),
+            if (client.subscriptionStatus.isPending)
+              Padding(
+                padding: EdgeInsets.only(bottom: 12.h),
+                child: HudNotice(
+                  icon: Icons.hourglass_top_rounded,
+                  color: AppColors.warning,
+                  title: 'Awaiting Coach Activation',
+                  message:
+                      'Your account is ready! Show your Member QR to your coach to assign your session plan.',
+                  actions: Padding(
+                    padding: EdgeInsets.all(10.r),
+                    child: NeonButton(
+                      label: 'Show My QR Code',
+                      icon: Icons.qr_code_2_rounded,
+                      height: 42.h,
+                      onPressed: () => showQrDialog(
+                        context,
+                        title: 'My Member QR',
+                        subtitle: 'Show this code to your coach to activate your plan.',
+                        qrWidget: QrImageView(
+                          data: QrPayload.memberPass(client.id),
+                          size: 200,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              )
+            else ...[
+              HudCard(
+                highlighted: client.remainingSessions <= 1,
+                padding: EdgeInsets.all(12.r),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.card_membership_rounded,
+                      color: client.remainingSessions > 0 ? AppColors.success : AppColors.danger,
+                    ),
+                    SizedBox(width: 10.w),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('SUBSCRIPTION', style: AppTypography.hudLabel),
+                          Text(
+                            client.packageSessions > 0
+                                ? '${client.remainingSessions} / ${client.packageSessions} sessions left'
+                                : 'Active Membership',
+                            style: AppTypography.title.copyWith(fontSize: 15),
+                          ),
+                        ],
+                      ),
+                    ),
+                    NeonButton(
+                      label: 'Renew',
+                      icon: Icons.autorenew_rounded,
+                      expand: false,
+                      height: 36.h,
+                      onPressed: () => context.push(AppRoutes.renewal),
+                    ),
+                  ],
+                ),
+              ),
+              SizedBox(height: 12.h),
+            ],
             LevelHeader(
               level: client.level,
               xp: client.xpInLevel,
@@ -143,7 +231,14 @@ class _StatsStage extends StatelessWidget {
             ],
           ),
           Expanded(
-            child: AvatarStage(gender: client.gender, height: 310.h),
+            child: Center(
+              child: GymicsCrest(
+                initials: client.initials,
+                badge: 'LVL ${client.level}',
+                subtitle: client.trainingType.label,
+                size: 120.r,
+              ),
+            ),
           ),
           Column(
             mainAxisAlignment: MainAxisAlignment.spaceEvenly,
@@ -174,7 +269,14 @@ class _GoalStage extends StatelessWidget {
       child: Row(
         children: [
           Expanded(
-            child: AvatarStage(gender: client.gender, height: 300.h),
+            child: Center(
+              child: GymicsCrest(
+                initials: client.initials,
+                badge: '${state.weekStreak} WK STREAK',
+                subtitle: '${client.sessionsCompleted} sessions',
+                size: 126.r,
+              ),
+            ),
           ),
           SizedBox(width: 8.w),
           SizedBox(

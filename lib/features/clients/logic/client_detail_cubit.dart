@@ -5,11 +5,13 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../core/utils/result.dart';
 import '../../../core/utils/view_status.dart';
 import '../../auth/data/models/app_user.dart';
+import '../data/models/client.dart';
 import '../data/models/client_note.dart';
+import '../data/models/subscription_package.dart';
 import '../data/repositories/clients_repository.dart';
 import 'client_detail_state.dart';
 
-/// Live member profile: data, InBody history, coach notes and PIN.
+/// Live member profile: subscription activation, check-in, InBody history & coach notes.
 class ClientDetailCubit extends Cubit<ClientDetailState> {
   ClientDetailCubit(this._repository, {required String clientId})
     : _clientId = clientId,
@@ -43,28 +45,53 @@ class ClientDetailCubit extends Cubit<ClientDetailState> {
   void _onError(Object e) =>
       emit(state.copyWith(status: ViewStatus.failure, error: readableError(e)));
 
-  Future<void> revealPin() async {
-    emit(state.copyWith(pinBusy: true));
-    final pin = await _repository.readPin(_clientId);
-    emit(state.copyWith(pinBusy: false, pin: pin));
-  }
-
-  void hidePin() => emit(state.copyWith(pin: null));
-
-  Future<void> generatePin() async {
+  Future<bool> activateSubscription({
+    required AppUser actor,
+    required int packageSessions,
+    required TrainingType trainingType,
+    required double packagePrice,
+    required int discountPct,
+    required PaymentMethod paymentMethod,
+  }) async {
     final client = state.client;
-    if (client == null) return;
-    emit(state.copyWith(pinBusy: true, message: null));
-    final r = await _repository.generatePin(client);
+    if (client == null) return false;
+    emit(state.copyWith(actionBusy: true, message: null));
+    final r = await _repository.activateSubscription(
+      client: client,
+      actor: actor,
+      packageSessions: packageSessions,
+      trainingType: trainingType,
+      packagePrice: packagePrice,
+      discountPct: discountPct,
+      paymentMethod: paymentMethod,
+    );
     r.when(
-      success: (pin) => emit(
+      success: (_) => emit(
         state.copyWith(
-          pinBusy: false,
-          pin: pin,
-          message: client.hasPin ? 'New PIN generated' : 'Member login created',
+          actionBusy: false,
+          message: 'Subscription activated ($packageSessions sessions)',
+          messageIsError: false,
         ),
       ),
-      failure: (e) => emit(state.copyWith(pinBusy: false, message: e)),
+      failure: (e) => emit(state.copyWith(actionBusy: false, message: e, messageIsError: true)),
+    );
+    return r.isSuccess;
+  }
+
+  Future<void> checkInSession(AppUser actor) async {
+    final client = state.client;
+    if (client == null) return;
+    emit(state.copyWith(actionBusy: true, message: null));
+    final r = await _repository.confirmSessionCheckIn(client, actor);
+    r.when(
+      success: (_) => emit(
+        state.copyWith(
+          actionBusy: false,
+          message: 'Session confirmed (-1 session)',
+          messageIsError: false,
+        ),
+      ),
+      failure: (e) => emit(state.copyWith(actionBusy: false, message: e, messageIsError: true)),
     );
   }
 
@@ -88,8 +115,8 @@ class ClientDetailCubit extends Cubit<ClientDetailState> {
       ),
     );
     r.when(
-      success: (_) => emit(state.copyWith(message: 'Note saved')),
-      failure: (e) => emit(state.copyWith(message: e)),
+      success: (_) => emit(state.copyWith(message: 'Note saved', messageIsError: false)),
+      failure: (e) => emit(state.copyWith(message: e, messageIsError: true)),
     );
   }
 
@@ -97,15 +124,15 @@ class ClientDetailCubit extends Cubit<ClientDetailState> {
     final r = await _repository.deleteNote(_clientId, id);
     r.when(
       success: (_) {},
-      failure: (e) => emit(state.copyWith(message: e)),
+      failure: (e) => emit(state.copyWith(message: e, messageIsError: true)),
     );
   }
 
   Future<void> deleteMetric(String id) async {
     final r = await _repository.deleteMetric(_clientId, id);
     r.when(
-      success: (_) => emit(state.copyWith(message: 'Entry deleted')),
-      failure: (e) => emit(state.copyWith(message: e)),
+      success: (_) => emit(state.copyWith(message: 'Entry deleted', messageIsError: false)),
+      failure: (e) => emit(state.copyWith(message: e, messageIsError: true)),
     );
   }
 

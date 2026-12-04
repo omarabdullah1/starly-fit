@@ -131,7 +131,9 @@ class _ClientFormViewState extends State<_ClientFormView> {
       goal: _goal.text.trim().isEmpty ? null : _goal.text.trim(),
       medicalNotes: _medical.text.trim().isEmpty ? null : _medical.text.trim(),
       authUid: base?.authUid,
-      hasPin: base?.hasPin ?? false,
+      subscriptionStatus: base?.subscriptionStatus ?? SubscriptionStatus.pendingActivation,
+      packageSessions: base?.packageSessions ?? 0,
+      remainingSessions: base?.remainingSessions ?? 0,
     );
     context.read<ClientFormCubit>().saveClient(client, _actor, isNew: _isNew);
   }
@@ -139,7 +141,7 @@ class _ClientFormViewState extends State<_ClientFormView> {
   @override
   Widget build(BuildContext context) {
     final bmi = BodyMath.bmi(weightKg: _d(_weight), heightCm: _d(_height));
-    final phoneLocked = widget.initial?.hasPin ?? false;
+    final phoneLocked = widget.initial?.hasAccount ?? false;
 
     return BlocListener<ClientFormCubit, ClientFormState>(
       listenWhen: (a, b) => a.status != b.status,

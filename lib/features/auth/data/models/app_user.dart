@@ -2,46 +2,106 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:equatable/equatable.dart';
 
 import '../../../../core/firebase/firestore_x.dart';
+import '../../../../core/utils/date_x.dart';
 import 'user_role.dart';
+
+/// Three official shift windows for trainers and crew.
+enum ShiftType {
+  morning('morning', 'Morning', 6, 15),
+  evening1('evening_1', 'Evening 1', 11, 20),
+  evening2('evening_2', 'Evening 2', 15, 24);
+
+  const ShiftType(this.key, this.label, this.minHour, this.maxHour);
+
+  final String key;
+  final String label;
+
+  /// Inclusive earliest start hour (0-23).
+  final int minHour;
+
+  /// Inclusive latest end hour (1-24).
+  final int maxHour;
+
+  String get rangeLabel => '${DateX.hourLabel(minHour)} – ${DateX.hourLabel(maxHour)}';
+
+  static ShiftType fromKey(String? key) =>
+      ShiftType.values.firstWhere((s) => s.key == key, orElse: () => ShiftType.morning);
+
+  /// Infers the best-fitting shift for legacy schedules.
+  static ShiftType infer(int startHour, int endHour) {
+    if (startHour >= 15 || endHour > 20) return ShiftType.evening2;
+    if (startHour >= 11 || endHour > 15) return ShiftType.evening1;
+    return ShiftType.morning;
+  }
+}
 
 /// Weekly working hours of a trainer (or any crew member).
 class WorkSchedule extends Equatable {
-  const WorkSchedule({this.days = const [1, 2, 3, 4, 6, 7], this.startHour = 9, this.endHour = 17});
+  const WorkSchedule({
+    this.days = const [1, 2, 3, 4, 6, 7],
+    this.shiftType = ShiftType.morning,
+    this.startHour = 6,
+    this.endHour = 15,
+  });
 
   /// ISO weekdays (1 = Monday ... 7 = Sunday).
   final List<int> days;
 
-  /// First working hour (inclusive), 0-23.
+  /// Shift category (Morning 6-15, Evening1 11-20, Evening2 15-24).
+  final ShiftType shiftType;
+
+  /// First working hour (inclusive), within [shiftType.minHour]..[shiftType.maxHour - 1].
   final int startHour;
 
-  /// End hour (exclusive), 1-24. A 9 -> 17 shift has slots 9..16.
+  /// End hour (exclusive), within [startHour + 1]..[shiftType.maxHour].
   final int endHour;
 
   bool worksOn(DateTime d) => days.contains(d.weekday);
 
   List<int> get hours => [for (var h = startHour; h < endHour; h++) h];
 
-  factory WorkSchedule.fromMap(Map<String, dynamic> m) => WorkSchedule(
-    days: m['days'] == null ? const [1, 2, 3, 4, 6, 7] : FsX.intList(m['days']),
-    startHour: FsX.integer(m['startHour']) ?? 9,
-    endHour: FsX.integer(m['endHour']) ?? 17,
-  );
+  factory WorkSchedule.fromMap(Map<String, dynamic> m) {
+    final start = FsX.integer(m['startHour']) ?? 6;
+    final end = FsX.integer(m['endHour']) ?? 15;
+    final shift = m['shiftType'] != null
+        ? ShiftType.fromKey(m['shiftType'] as String?)
+        : ShiftType.infer(start, end);
+    return WorkSchedule(
+      days: m['days'] == null ? const [1, 2, 3, 4, 6, 7] : FsX.intList(m['days']),
+      shiftType: shift,
+      startHour: start,
+      endHour: end,
+    );
+  }
 
-  Map<String, dynamic> toMap() => {'days': days, 'startHour': startHour, 'endHour': endHour};
+  Map<String, dynamic> toMap() => {
+    'days': days,
+    'shiftType': shiftType.key,
+    'startHour': startHour,
+    'endHour': endHour,
+  };
 
-  WorkSchedule copyWith({List<int>? days, int? startHour, int? endHour}) => WorkSchedule(
-    days: days ?? this.days,
-    startHour: startHour ?? this.startHour,
-    endHour: endHour ?? this.endHour,
-  );
+  WorkSchedule copyWith({List<int>? days, ShiftType? shiftType, int? startHour, int? endHour}) =>
+      WorkSchedule(
+        days: days ?? this.days,
+        shiftType: shiftType ?? this.shiftType,
+        startHour: startHour ?? this.startHour,
+        endHour: endHour ?? this.endHour,
+      );
 
   @override
-  List<Object?> get props => [days, startHour, endHour];
+  List<Object?> get props => [days, shiftType, startHour, endHour];
 }
 
 /// Permissions a Fitness Manager grants to an Assistant.
 class AssistantPermissions extends Equatable {
-  const AssistantPermissions({this.finalApproveOffDay = false, this.delegateBreakApprover = false});
+  const AssistantPermissions({
+    this.finalApproveOffDay = false,
+    this.delegateBreakApprover = false,
+    this.approveMemberTransfer = false,
+    this.transferAuthFrom,
+    this.transferAuthTo,
+  });
 
   /// Full authority: assistant approval of an off-day booking request is
   /// final (no manager approval needed).
@@ -50,24 +110,62 @@ class AssistantPermissions extends Equatable {
   /// Assistant may appoint a trainer to approve other trainers' breaks.
   final bool delegateBreakApprover;
 
+  /// Assistant may approve transferring a member from one trainer to another.
+  final bool approveMemberTransfer;
+
+  /// Optional start day (`yyyy-MM-dd`) for temporary / dated transfer authority.
+  final String? transferAuthFrom;
+
+  /// Optional end day (`yyyy-MM-dd`) for temporary / dated transfer authority.
+  final String? transferAuthTo;
+
+  bool canApproveTransferOn(DateTime day) {
+    if (!approveMemberTransfer) return false;
+    final k = DateX.dayKey(day);
+    if (transferAuthFrom != null && k.compareTo(transferAuthFrom!) < 0) return false;
+    if (transferAuthTo != null && k.compareTo(transferAuthTo!) > 0) return false;
+    return true;
+  }
+
   factory AssistantPermissions.fromMap(Map<String, dynamic> m) => AssistantPermissions(
     finalApproveOffDay: FsX.boolean(m['finalApproveOffDay']),
     delegateBreakApprover: FsX.boolean(m['delegateBreakApprover']),
+    approveMemberTransfer: FsX.boolean(m['approveMemberTransfer']),
+    transferAuthFrom: FsX.strOrNull(m['transferAuthFrom']),
+    transferAuthTo: FsX.strOrNull(m['transferAuthTo']),
   );
 
-  Map<String, dynamic> toMap() => {
+  Map<String, dynamic> toMap() => FsX.compact({
     'finalApproveOffDay': finalApproveOffDay,
     'delegateBreakApprover': delegateBreakApprover,
-  };
+    'approveMemberTransfer': approveMemberTransfer,
+    'transferAuthFrom': transferAuthFrom,
+    'transferAuthTo': transferAuthTo,
+  });
 
-  AssistantPermissions copyWith({bool? finalApproveOffDay, bool? delegateBreakApprover}) =>
-      AssistantPermissions(
-        finalApproveOffDay: finalApproveOffDay ?? this.finalApproveOffDay,
-        delegateBreakApprover: delegateBreakApprover ?? this.delegateBreakApprover,
-      );
+  AssistantPermissions copyWith({
+    bool? finalApproveOffDay,
+    bool? delegateBreakApprover,
+    bool? approveMemberTransfer,
+    String? transferAuthFrom,
+    String? transferAuthTo,
+    bool clearTransferDates = false,
+  }) => AssistantPermissions(
+    finalApproveOffDay: finalApproveOffDay ?? this.finalApproveOffDay,
+    delegateBreakApprover: delegateBreakApprover ?? this.delegateBreakApprover,
+    approveMemberTransfer: approveMemberTransfer ?? this.approveMemberTransfer,
+    transferAuthFrom: clearTransferDates ? null : (transferAuthFrom ?? this.transferAuthFrom),
+    transferAuthTo: clearTransferDates ? null : (transferAuthTo ?? this.transferAuthTo),
+  );
 
   @override
-  List<Object?> get props => [finalApproveOffDay, delegateBreakApprover];
+  List<Object?> get props => [
+    finalApproveOffDay,
+    delegateBreakApprover,
+    approveMemberTransfer,
+    transferAuthFrom,
+    transferAuthTo,
+  ];
 }
 
 /// Profile document stored at `users/{uid}` for every account.
@@ -89,6 +187,7 @@ class AppUser extends Equatable {
     this.offDates = const [],
     this.breakSplits = 3,
     this.breakMinutesPerDay = 60,
+    this.discount15Unlocked = false,
     this.permissions = const AssistantPermissions(),
     this.createdAt,
   });
@@ -127,6 +226,9 @@ class AppUser extends Equatable {
   final int breakSplits;
   final int breakMinutesPerDay;
 
+  /// Whether the Director has unlocked the 15% discount tier for this trainer.
+  final bool discount15Unlocked;
+
   // ── Assistant settings ──────────────────────────────────────────
   final AssistantPermissions permissions;
 
@@ -162,6 +264,7 @@ class AppUser extends Equatable {
     offDates: FsX.strList(m['offDates']),
     breakSplits: FsX.integer(m['breakSplits']) ?? 3,
     breakMinutesPerDay: FsX.integer(m['breakMinutesPerDay']) ?? 60,
+    discount15Unlocked: FsX.boolean(m['discount15Unlocked']),
     permissions: AssistantPermissions.fromMap(FsX.map(m['permissions'])),
     createdAt: FsX.date(m['createdAt']),
   );
@@ -182,6 +285,7 @@ class AppUser extends Equatable {
     if (role.isCrew) 'offDates': offDates,
     if (role.isCrew) 'breakSplits': breakSplits,
     if (role.isCrew) 'breakMinutesPerDay': breakMinutesPerDay,
+    if (role.isTrainer) 'discount15Unlocked': discount15Unlocked,
     if (role.isAssistant) 'permissions': permissions.toMap(),
     'createdAt': FsX.ts(createdAt) ?? FieldValue.serverTimestamp(),
   };
@@ -201,6 +305,7 @@ class AppUser extends Equatable {
     List<String>? coverTrainerIds,
     List<String>? offDates,
     int? breakSplits,
+    bool? discount15Unlocked,
     AssistantPermissions? permissions,
   }) => AppUser(
     uid: uid,
@@ -219,6 +324,7 @@ class AppUser extends Equatable {
     offDates: offDates ?? this.offDates,
     breakSplits: breakSplits ?? this.breakSplits,
     breakMinutesPerDay: breakMinutesPerDay,
+    discount15Unlocked: discount15Unlocked ?? this.discount15Unlocked,
     permissions: permissions ?? this.permissions,
     createdAt: createdAt,
   );
@@ -241,6 +347,7 @@ class AppUser extends Equatable {
     offDates,
     breakSplits,
     breakMinutesPerDay,
+    discount15Unlocked,
     permissions,
   ];
 }

@@ -3,6 +3,7 @@ import 'package:equatable/equatable.dart';
 
 import '../../../../core/firebase/firestore_x.dart';
 import '../../../../core/utils/date_x.dart';
+import '../../../auth/data/models/app_user.dart';
 
 enum RequestType {
   /// Member wants to train on their trainer's day off.
@@ -12,7 +13,19 @@ enum RequestType {
   leave('leave', 'Leave'),
 
   /// Branch transfer of a crew member (director).
-  transfer('transfer', 'Transfer');
+  transfer('transfer', 'Branch Transfer'),
+
+  /// Member subscription renewal (Cash / InstaPay + optional discount).
+  subscriptionRenewal('subscription_renewal', 'Renewal'),
+
+  /// Trainer request to unlock the 15% discount tier (Director only).
+  discountUnlock('discount_unlock', '15% Discount'),
+
+  /// Transfer a member (and subscription) from one trainer to another.
+  clientTransfer('client_transfer', 'Member Transfer'),
+
+  /// Trainer request to change working shift / hours.
+  scheduleChange('schedule_change', 'Schedule Change');
 
   const RequestType(this.key, this.label);
   final String key;
@@ -23,8 +36,6 @@ enum RequestType {
 }
 
 /// Workflow stage.
-/// Off-day: pendingTrainer -> (pendingMember) -> pendingCover -> pendingManager -> approved.
-/// Leave: pendingAssistant -> pendingManager -> approved (or pendingDirector).
 enum RequestStatus {
   pendingTrainer('pending_trainer', 'Awaiting Trainer'),
   pendingMember('pending_member', 'Awaiting Member'),
@@ -117,6 +128,21 @@ class AppRequest extends Equatable {
     this.targetUserName,
     this.toBranchId,
     this.toBranchName,
+    this.toTrainerId,
+    this.toTrainerName,
+    this.transferPermanent = true,
+    this.transferSessions,
+    this.packageSessions,
+    this.packagePrice,
+    this.discountPct = 0,
+    this.finalAmount,
+    this.paymentMethod,
+    this.receiptUrl,
+    this.convertedToCash = false,
+    this.requestedShift,
+    this.requestedStartHour,
+    this.requestedEndHour,
+    this.requestedDays = const [],
     this.history = const [],
     this.participantIds = const [],
     this.cancelReason,
@@ -133,7 +159,7 @@ class AppRequest extends Equatable {
   final String createdByRole;
   final DateTime createdAt;
 
-  // Off-day booking.
+  // Off-day booking & shared trainer/client refs.
   final String? trainerId;
   final String? trainerName;
   final String? clientId;
@@ -144,7 +170,7 @@ class AppRequest extends Equatable {
   final String? coverTrainerId;
   final String? coverTrainerName;
 
-  // Leave.
+  // Leave & temporary transfers.
   final String? fromDay;
   final String? toDay;
   final String? reason;
@@ -153,25 +179,37 @@ class AppRequest extends Equatable {
   final String? breakApproverId;
   final String? breakApproverName;
 
-  // Transfer.
+  // Crew branch transfer.
   final String? targetUserId;
   final String? targetUserName;
   final String? toBranchId;
   final String? toBranchName;
 
+  // Member transfer (clientTransfer).
+  final String? toTrainerId;
+  final String? toTrainerName;
+  final bool transferPermanent;
+  final int? transferSessions;
+
+  // Subscription renewal (subscriptionRenewal).
+  final int? packageSessions;
+  final double? packagePrice;
+  final int discountPct;
+  final double? finalAmount;
+  final String? paymentMethod;
+  final String? receiptUrl;
+  final bool convertedToCash;
+
+  // Schedule / shift change (scheduleChange).
+  final String? requestedShift;
+  final int? requestedStartHour;
+  final int? requestedEndHour;
+  final List<int> requestedDays;
+
   final List<RequestEvent> history;
-
-  /// Everyone involved in the cycle (requester, trainers, approvers). Used to
-  /// show the request and its history to all of them.
   final List<String> participantIds;
-
-  /// Why the request was cancelled / rejected (shown to the member).
   final String? cancelReason;
-
-  /// Off-day: the member joins an existing group at the cover trainer's hour.
   final bool joinsGroup;
-
-  /// Off-day: session doc holding the cover trainer's hour while pending.
   final String? holdSessionId;
 
   /// Who has to act now, for "waiting on" labels.
@@ -180,8 +218,10 @@ class AppRequest extends Equatable {
     RequestStatus.pendingMember => clientName ?? 'Member',
     RequestStatus.pendingCover => coverTrainerName ?? 'Cover trainer',
     RequestStatus.pendingAssistant => 'Assistant',
-    RequestStatus.pendingManager =>
-      type == RequestType.offDayBooking ? 'Manager / Assistant' : 'Manager',
+    RequestStatus.pendingManager => switch (type) {
+      RequestType.offDayBooking || RequestType.clientTransfer => 'Manager / Assistant',
+      _ => 'Manager',
+    },
     RequestStatus.pendingDirector => 'Director',
     _ => '',
   };
@@ -189,7 +229,13 @@ class AppRequest extends Equatable {
   String get title => switch (type) {
     RequestType.offDayBooking => '${clientName ?? 'Member'} · off-day session',
     RequestType.leave => '$createdByName · leave',
-    RequestType.transfer => '${targetUserName ?? ''} · transfer',
+    RequestType.transfer => '${targetUserName ?? ''} · branch transfer',
+    RequestType.subscriptionRenewal =>
+      '${clientName ?? createdByName} · ${packageSessions ?? 0} sessions',
+    RequestType.discountUnlock => '$createdByName · 15% discount unlock',
+    RequestType.clientTransfer =>
+      '${clientName ?? 'Member'} → ${toTrainerName ?? 'New coach'}',
+    RequestType.scheduleChange => '$createdByName · shift change',
   };
 
   String get subtitle => switch (type) {
@@ -204,6 +250,19 @@ class AppRequest extends Equatable {
           ? DateX.pretty(DateX.parseDay(fromDay!))
           : '${DateX.short(DateX.parseDay(fromDay!))} → ${DateX.short(DateX.parseDay(toDay!))}',
     RequestType.transfer => 'To ${toBranchName ?? '-'}',
+    RequestType.subscriptionRenewal =>
+      '${paymentMethod == 'instapay' ? 'InstaPay' : 'Cash'}'
+          '${convertedToCash ? ' (Converted to Cash)' : ''}'
+          '${finalAmount != null ? ' · ${finalAmount!.toStringAsFixed(0)} EGP' : ''}',
+    RequestType.discountUnlock =>
+      clientName != null ? 'For $clientName' : 'Permanent 15% trainer tier',
+    RequestType.clientTransfer =>
+      transferPermanent
+          ? 'From ${trainerName ?? '-'} · Permanent'
+          : 'From ${trainerName ?? '-'} · ${fromDay ?? ''} → ${toDay ?? fromDay ?? ''}',
+    RequestType.scheduleChange =>
+      '${ShiftType.fromKey(requestedShift).label} · '
+          '${DateX.hourLabel(requestedStartHour ?? 6)}–${DateX.hourLabel(requestedEndHour ?? 15)}',
   };
 
   factory AppRequest.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
@@ -235,6 +294,21 @@ class AppRequest extends Equatable {
       targetUserName: FsX.strOrNull(m['targetUserName']),
       toBranchId: FsX.strOrNull(m['toBranchId']),
       toBranchName: FsX.strOrNull(m['toBranchName']),
+      toTrainerId: FsX.strOrNull(m['toTrainerId']),
+      toTrainerName: FsX.strOrNull(m['toTrainerName']),
+      transferPermanent: FsX.boolean(m['transferPermanent'], true),
+      transferSessions: FsX.integer(m['transferSessions']),
+      packageSessions: FsX.integer(m['packageSessions']),
+      packagePrice: FsX.dbl(m['packagePrice']),
+      discountPct: FsX.integer(m['discountPct']) ?? 0,
+      finalAmount: FsX.dbl(m['finalAmount']),
+      paymentMethod: FsX.strOrNull(m['paymentMethod']),
+      receiptUrl: FsX.strOrNull(m['receiptUrl']),
+      convertedToCash: FsX.boolean(m['convertedToCash']),
+      requestedShift: FsX.strOrNull(m['requestedShift']),
+      requestedStartHour: FsX.integer(m['requestedStartHour']),
+      requestedEndHour: FsX.integer(m['requestedEndHour']),
+      requestedDays: FsX.intList(m['requestedDays']),
       history: (m['history'] is List)
           ? (m['history'] as List)
                 .whereType<Map>()
@@ -275,6 +349,21 @@ class AppRequest extends Equatable {
     'targetUserName': targetUserName,
     'toBranchId': toBranchId,
     'toBranchName': toBranchName,
+    'toTrainerId': toTrainerId,
+    'toTrainerName': toTrainerName,
+    'transferPermanent': transferPermanent,
+    'transferSessions': transferSessions,
+    'packageSessions': packageSessions,
+    'packagePrice': packagePrice,
+    'discountPct': discountPct,
+    'finalAmount': finalAmount,
+    'paymentMethod': paymentMethod,
+    'receiptUrl': receiptUrl,
+    'convertedToCash': convertedToCash,
+    'requestedShift': requestedShift,
+    'requestedStartHour': requestedStartHour,
+    'requestedEndHour': requestedEndHour,
+    'requestedDays': requestedDays,
     'history': history.map((e) => e.toMap()).toList(),
     'participantIds': participantIds,
     'cancelReason': cancelReason,
@@ -293,5 +382,11 @@ class AppRequest extends Equatable {
     joinsGroup,
     holdSessionId,
     participantIds,
+    paymentMethod,
+    receiptUrl,
+    convertedToCash,
+    discountPct,
+    finalAmount,
+    toTrainerId,
   ];
 }

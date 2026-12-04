@@ -138,6 +138,69 @@ class InitialsAvatar extends StatelessWidget {
   }
 }
 
+/// Clean geometric 2D crest (replaces the removed 3D avatar stage).
+class GymicsCrest extends StatelessWidget {
+  const GymicsCrest({
+    super.key,
+    required this.initials,
+    this.badge,
+    this.subtitle,
+    this.size = 124,
+  });
+
+  final String initials;
+  final String? badge;
+  final String? subtitle;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: size,
+          height: size,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            gradient: const RadialGradient(
+              colors: [Color(0xFF282210), AppColors.surface, AppColors.background],
+              stops: [0.0, 0.7, 1.0],
+            ),
+            border: Border.all(color: AppColors.primary, width: 2),
+            boxShadow: const [BoxShadow(color: AppColors.glow, blurRadius: 22)],
+          ),
+          alignment: Alignment.center,
+          child: Container(
+            width: size * 0.8,
+            height: size * 0.8,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(color: AppColors.primary.withValues(alpha: 0.35)),
+            ),
+            alignment: Alignment.center,
+            child: Text(
+              initials,
+              style: AppTypography.hudDisplay.copyWith(
+                fontSize: size * 0.3,
+                color: AppColors.primary,
+              ),
+            ),
+          ),
+        ),
+        if (badge != null) ...[
+          SizedBox(height: 10.h),
+          HudBadge(text: badge!, icon: Icons.bolt_rounded),
+        ],
+        if (subtitle != null) ...[
+          SizedBox(height: 4.h),
+          Text(subtitle!, style: AppTypography.caption),
+        ],
+      ],
+    );
+  }
+}
+
 class EmptyState extends StatelessWidget {
   const EmptyState({
     super.key,

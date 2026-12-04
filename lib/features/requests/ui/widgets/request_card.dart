@@ -9,30 +9,34 @@ import '../../../../core/widgets/hud_common.dart';
 import '../../data/models/app_request.dart';
 import '../../data/models/request_policy.dart';
 
-/// Request with its stage stepper, "waiting on" holder, cancel reason,
-/// full timeline and actions.
+/// Request with its stage stepper, reasons-first transfer display, InstaPay
+/// screenshot preview, Director convert-to-cash action, timeline & actions.
 class RequestCard extends StatefulWidget {
   const RequestCard({
     super.key,
     required this.request,
     this.canAct = false,
     this.canCancel = false,
+    this.canConvertToCash = false,
     this.busy = false,
     this.approveLabel = 'APPROVE',
     this.rejectLabel = 'DECLINE',
     this.onApprove,
     this.onReject,
+    this.onConvertToCash,
     this.onCancel,
   });
 
   final AppRequest request;
   final bool canAct;
   final bool canCancel;
+  final bool canConvertToCash;
   final bool busy;
   final String approveLabel;
   final String rejectLabel;
   final VoidCallback? onApprove;
   final VoidCallback? onReject;
+  final VoidCallback? onConvertToCash;
   final VoidCallback? onCancel;
 
   @override
@@ -52,7 +56,10 @@ class _RequestCardState extends State<RequestCard> {
   IconData get _icon => switch (widget.request.type) {
     RequestType.offDayBooking => Icons.event_repeat_rounded,
     RequestType.leave => Icons.beach_access_rounded,
-    RequestType.transfer => Icons.swap_horiz_rounded,
+    RequestType.transfer || RequestType.clientTransfer => Icons.swap_horiz_rounded,
+    RequestType.subscriptionRenewal => Icons.autorenew_rounded,
+    RequestType.discountUnlock => Icons.percent_rounded,
+    RequestType.scheduleChange => Icons.schedule_rounded,
   };
 
   @override
@@ -61,8 +68,11 @@ class _RequestCardState extends State<RequestCard> {
     final closedWithReason =
         (r.status == RequestStatus.cancelled || r.status == RequestStatus.rejected) &&
         r.cancelReason != null;
+    final isTransferReasonsFirst =
+        r.type == RequestType.clientTransfer && r.reason != null && r.reason!.isNotEmpty;
+
     return HudCard(
-      highlighted: widget.canAct,
+      highlighted: widget.canAct || widget.canConvertToCash,
       onTap: () => setState(() => _expanded = !_expanded),
       padding: EdgeInsets.zero,
       child: Column(
@@ -116,6 +126,65 @@ class _RequestCardState extends State<RequestCard> {
               ],
             ),
           ),
+
+          // For Member Transfer requests, reasons MUST appear first and prominently.
+          if (isTransferReasonsFirst)
+            Container(
+              margin: EdgeInsets.fromLTRB(14.w, 0, 14.w, 10.h),
+              padding: EdgeInsets.all(10.r),
+              decoration: BoxDecoration(
+                color: AppColors.warning.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(8.r),
+                border: Border.all(color: AppColors.warning.withValues(alpha: 0.55)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'TRANSFER REASONS',
+                    style: AppTypography.hudLabel.copyWith(color: AppColors.warning),
+                  ),
+                  SizedBox(height: 4.h),
+                  Text(r.reason!, style: AppTypography.bodyMedium),
+                ],
+              ),
+            ),
+
+          // InstaPay receipt screenshot preview.
+          if (r.type == RequestType.subscriptionRenewal &&
+              r.receiptUrl != null &&
+              r.receiptUrl!.isNotEmpty)
+            Padding(
+              padding: EdgeInsets.fromLTRB(14.w, 0, 14.w, 10.h),
+              child: GestureDetector(
+                onTap: () => showDialog<void>(
+                  context: context,
+                  builder: (_) => Dialog(
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(12.r),
+                      child: Image.network(r.receiptUrl!, fit: BoxFit.contain),
+                    ),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('INSTAPAY SCREENSHOT (TAP TO ZOOM)', style: AppTypography.hudLabel),
+                    SizedBox(height: 6.h),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(8.r),
+                      child: Image.network(
+                        r.receiptUrl!,
+                        height: 130.h,
+                        width: double.infinity,
+                        fit: BoxFit.cover,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+
           Padding(
             padding: EdgeInsets.fromLTRB(14.w, 4.h, 14.w, 10.h),
             child: _StageStepper(request: r, color: _statusColor),
@@ -154,7 +223,7 @@ class _RequestCardState extends State<RequestCard> {
                 ],
               ),
             ),
-          if (r.reason != null && r.reason!.isNotEmpty)
+          if (!isTransferReasonsFirst && r.reason != null && r.reason!.isNotEmpty)
             Padding(
               padding: EdgeInsets.fromLTRB(14.w, 0, 14.w, 10.h),
               child: Text('“${r.reason}”', style: AppTypography.bodyMedium),
@@ -189,6 +258,15 @@ class _RequestCardState extends State<RequestCard> {
               ),
             ),
           ),
+          if (widget.canConvertToCash) ...[
+            const Divider(),
+            TextButton.icon(
+              onPressed: widget.busy ? null : widget.onConvertToCash,
+              style: TextButton.styleFrom(foregroundColor: AppColors.warning),
+              icon: const Icon(Icons.currency_exchange_rounded, size: 18),
+              label: const Text('REJECT INSTAPAY & CONVERT TO CASH (DIRECTOR)'),
+            ),
+          ],
           if (widget.canAct || widget.canCancel) ...[
             const Divider(),
             if (widget.busy)
@@ -229,7 +307,6 @@ class _RequestCardState extends State<RequestCard> {
   }
 }
 
-/// Horizontal progress of the approval chain.
 class _StageStepper extends StatelessWidget {
   const _StageStepper({required this.request, required this.color});
 
@@ -242,7 +319,6 @@ class _StageStepper extends StatelessWidget {
     final approved = request.status == RequestStatus.approved;
     final closed = !request.status.isPending && !approved;
     final current = RequestPolicy.stageIndex(request);
-    // Closed requests stop at the last stage that acted on them.
     final reached = closed
         ? (request.history.length - 1).clamp(0, stages.length - 2)
         : current.clamp(0, stages.length - 1);

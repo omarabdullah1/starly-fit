@@ -98,7 +98,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.version.outputs.name }}
-          name: Starly Fit v${{ steps.version.outputs.full }}
+          name: GYMICS v${{ steps.version.outputs.full }}
           body_path: release_notes.md
           files: build/app/outputs/flutter-apk/app-release.apk
 

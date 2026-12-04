@@ -1,8 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:starly_fit/core/utils/body_math.dart';
-import 'package:starly_fit/core/utils/pin_generator.dart';
+import 'package:starly_fit/core/utils/qr_payload.dart';
 import 'package:starly_fit/features/auth/data/models/app_user.dart';
 import 'package:starly_fit/features/auth/data/models/user_role.dart';
+import 'package:starly_fit/features/clients/data/models/client.dart';
+import 'package:starly_fit/features/clients/data/models/subscription_package.dart';
 import 'package:starly_fit/features/requests/data/models/app_request.dart';
 import 'package:starly_fit/features/requests/data/models/request_policy.dart';
 
@@ -26,7 +28,12 @@ void main() {
     role: UserRole.assistant,
     name: 'A2',
     branchId: 'b1',
-    permissions: AssistantPermissions(finalApproveOffDay: true),
+    permissions: AssistantPermissions(
+      finalApproveOffDay: true,
+      approveMemberTransfer: true,
+      transferAuthFrom: '2030-01-01',
+      transferAuthTo: '2030-01-10',
+    ),
   );
   const manager = AppUser(uid: 'm1', role: UserRole.fitnessManager, name: 'M', branchId: 'b1');
   const otherManager = AppUser(
@@ -35,6 +42,7 @@ void main() {
     name: 'M2',
     branchId: 'b2',
   );
+  const director = AppUser(uid: 'd1', role: UserRole.fitnessDirector, name: 'D');
 
   test('off-day chain: trainer -> cover -> manager (or permitted assistant)', () {
     const cover = AppUser(uid: 'c1', role: UserRole.trainer, name: 'C', branchId: 'b1');
@@ -59,7 +67,6 @@ void main() {
     expect(RequestPolicy.canAct(rc, cover), isTrue);
     expect(RequestPolicy.canAct(rc, trainer), isFalse);
     expect(RequestPolicy.next(rc, cover, approve: true), RequestStatus.pendingManager);
-    // Cover declines -> back to the trainer to pick someone else.
     expect(RequestPolicy.next(rc, cover, approve: false), RequestStatus.pendingTrainer);
 
     final rm = offDay(RequestStatus.pendingManager);
@@ -86,13 +93,81 @@ void main() {
     expect(RequestPolicy.leaveEntry(UserRole.fitnessManager), RequestStatus.pendingDirector);
   });
 
-  test('PIN is 6 digits and not trivial', () {
-    for (var i = 0; i < 200; i++) {
-      final pin = PinGenerator.generate();
-      expect(pin, matches(RegExp(r'^\d{6}$')));
-      expect(pin.split('').toSet().length, greaterThan(1));
-      expect('0123456789'.contains(pin), isFalse);
-    }
+  test('only Director can convert InstaPay renewal to Cash', () {
+    final renewal = AppRequest(
+      id: 'ren1',
+      type: RequestType.subscriptionRenewal,
+      status: RequestStatus.pendingTrainer,
+      branchId: 'b1',
+      createdById: 'member',
+      createdByName: 'Mem',
+      createdByRole: 'client',
+      createdAt: DateTime(2030),
+      trainerId: 't1',
+      paymentMethod: 'instapay',
+      packageSessions: 8,
+    );
+    expect(RequestPolicy.canConvertInstaPayToCash(renewal, trainer), isFalse);
+    expect(RequestPolicy.canConvertInstaPayToCash(renewal, manager), isFalse);
+    expect(RequestPolicy.canConvertInstaPayToCash(renewal, director), isTrue);
+    expect(RequestPolicy.canAct(renewal, trainer), isTrue);
+  });
+
+  test('15% discount unlock is Director-only', () {
+    final req = AppRequest(
+      id: 'disc1',
+      type: RequestType.discountUnlock,
+      status: RequestStatus.pendingDirector,
+      branchId: 'b1',
+      createdById: 't1',
+      createdByName: 'T',
+      createdByRole: 'trainer',
+      createdAt: DateTime(2030),
+      trainerId: 't1',
+    );
+    expect(RequestPolicy.canAct(req, manager), isFalse);
+    expect(RequestPolicy.canAct(req, assistant), isFalse);
+    expect(RequestPolicy.canAct(req, director), isTrue);
+  });
+
+  test('member transfer respects assistant date-bounded authority', () {
+    final transfer = AppRequest(
+      id: 'tr1',
+      type: RequestType.clientTransfer,
+      status: RequestStatus.pendingManager,
+      branchId: 'b1',
+      createdById: 't1',
+      createdByName: 'T',
+      createdByRole: 'trainer',
+      createdAt: DateTime(2030),
+      trainerId: 't1',
+      toTrainerId: 'c1',
+      reason: 'Schedule mismatch',
+    );
+    expect(RequestPolicy.canAct(transfer, manager), isTrue);
+    expect(RequestPolicy.canAct(transfer, assistant), isFalse);
+    expect(RequestPolicy.canAct(transfer, fullAssistant, now: DateTime(2030, 1, 5)), isTrue);
+    expect(RequestPolicy.canAct(transfer, fullAssistant, now: DateTime(2030, 1, 15)), isFalse);
+  });
+
+  test('shift ranges & package pricing/discounts & QR payloads', () {
+    expect(ShiftType.morning.minHour, 6);
+    expect(ShiftType.morning.maxHour, 15);
+    expect(ShiftType.evening1.minHour, 11);
+    expect(ShiftType.evening1.maxHour, 20);
+    expect(ShiftType.evening2.minHour, 15);
+    expect(ShiftType.evening2.maxHour, 24);
+
+    const cfg = GymAppConfig();
+    expect(kPackageSessions, [1, 4, 8, 12, 24]);
+    expect(PaymentMethod.starlyPass.isAvailable, isFalse);
+    expect(PaymentMethod.instapay.isAvailable, isTrue);
+    expect(GymAppConfig.discounted(cfg.priceFor(8, TrainingType.oneToOne), 15), 2040);
+
+    final coachQr = QrPayload.coachJoin(trainerId: 't1', branchId: 'b1');
+    expect(QrPayload.parseCoachJoin(coachQr), (trainerId: 't1', branchId: 'b1'));
+    final memberQr = QrPayload.memberPass('c99');
+    expect(QrPayload.parseMemberPass(memberQr), 'c99');
   });
 
   test('BMI', () {

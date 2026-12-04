@@ -4,13 +4,12 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../../../core/di/injection.dart';
 import '../../../../core/theme/app_colors.dart';
-import '../../../../core/theme/app_typography.dart';
 import '../../../../core/widgets/hud_background.dart';
 import '../../../../core/widgets/segmented_bar.dart';
 import '../../logic/auth_cubit.dart';
 import '../widgets/gym_logo.dart';
 
-/// Boot screen: restores the Firebase session while the logo animates.
+/// Boot screen: restores the Firebase session while the GYMICS branding animates.
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
 
@@ -41,16 +40,11 @@ class _SplashScreenState extends State<SplashScreen> {
                   .animate()
                   .scale(begin: const Offset(0.6, 0.6), duration: 600.ms, curve: Curves.easeOutBack)
                   .fadeIn(),
-              SizedBox(height: 20.h),
-              Text('STARLY FIT', style: AppTypography.hudDisplay)
+              SizedBox(height: 22.h),
+              const GymicsWordmark(fontSize: 38, showTagline: true)
                   .animate(delay: 200.ms)
                   .fadeIn(duration: 500.ms)
                   .shimmer(delay: 700.ms, duration: 1200.ms, color: AppColors.primary),
-              SizedBox(height: 6.h),
-              Text(
-                'LEVEL UP YOUR CREW',
-                style: AppTypography.hudLabel,
-              ).animate(delay: 400.ms).fadeIn(),
               SizedBox(height: 28.h),
               SizedBox(width: 160.w, child: const SegmentedBar(progress: 1, segments: 12)),
             ],

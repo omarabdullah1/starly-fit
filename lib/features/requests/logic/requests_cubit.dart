@@ -1,10 +1,13 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/utils/result.dart';
 import '../../../core/utils/view_status.dart';
 import '../../auth/data/models/app_user.dart';
+import '../../clients/data/models/client.dart';
+import '../../clients/data/models/subscription_package.dart';
 import '../data/models/app_request.dart';
 import '../data/models/request_policy.dart';
 import '../data/repositories/requests_repository.dart';
@@ -19,8 +22,6 @@ class RequestsCubit extends Cubit<RequestsState> {
       (r) {
         final first = state.status != ViewStatus.ready;
         emit(state.copyWith(status: ViewStatus.ready, requests: r));
-        // Open on "Ongoing" when nothing needs me, so my own requests
-        // (e.g. a leave waiting on the manager) are visible right away.
         if (first && actionable.isEmpty && ongoing.isNotEmpty) {
           emit(state.copyWith(tab: 1));
         }
@@ -34,18 +35,14 @@ class RequestsCubit extends Cubit<RequestsState> {
   AppUser _viewer;
   StreamSubscription<dynamic>? _sub;
 
-  /// Keep permissions fresh when the profile changes.
   void updateViewer(AppUser viewer) => _viewer = viewer;
 
   List<AppRequest> get actionable =>
       state.requests.where((r) => RequestPolicy.canAct(r, _viewer)).toList();
 
-  /// Still in progress but waiting on someone else (my own leave, a cover
-  /// trainer, a manager...).
   List<AppRequest> get ongoing =>
       state.requests.where((r) => r.status.isPending && !RequestPolicy.canAct(r, _viewer)).toList();
 
-  /// Finished requests (approved / rejected / cancelled) with their timeline.
   List<AppRequest> get history => state.requests.where((r) => !r.status.isPending).toList();
 
   List<AppRequest> get visible => switch (state.tab) {
@@ -60,6 +57,7 @@ class RequestsCubit extends Cubit<RequestsState> {
     AppRequest request, {
     required bool approve,
     AppUser? coverTrainer,
+    int? discountPct,
     String? note,
   }) async {
     emit(state.copyWith(busyId: request.id, message: null));
@@ -68,9 +66,20 @@ class RequestsCubit extends Cubit<RequestsState> {
       actor: _viewer,
       approve: approve,
       coverTrainer: coverTrainer,
+      discountPct: discountPct,
       note: note,
     );
     _feedback(r, approve ? 'Approved' : 'Rejected');
+  }
+
+  Future<void> convertInstaPayToCash(AppRequest request, {String? note}) async {
+    emit(state.copyWith(busyId: request.id, message: null));
+    final r = await _repository.convertInstaPayToCash(
+      request: request,
+      director: _viewer,
+      note: note,
+    );
+    _feedback(r, 'Converted to Cash payment');
   }
 
   Future<void> cancel(AppRequest request) async {
@@ -92,6 +101,73 @@ class RequestsCubit extends Cubit<RequestsState> {
       breakApprover: breakApprover,
     );
     _feedback(r, 'Leave request sent');
+    return r.isSuccess;
+  }
+
+  Future<bool> createRenewal({
+    required Client client,
+    required int packageSessions,
+    required double packagePrice,
+    required PaymentMethod paymentMethod,
+    Uint8List? receiptBytes,
+    String? note,
+  }) async {
+    final r = await _repository.createRenewalRequest(
+      client: client,
+      actor: _viewer,
+      packageSessions: packageSessions,
+      packagePrice: packagePrice,
+      paymentMethod: paymentMethod,
+      receiptBytes: receiptBytes,
+      note: note,
+    );
+    _feedback(r, 'Renewal request sent');
+    return r.isSuccess;
+  }
+
+  Future<bool> createDiscountUnlock({Client? client, String? reason}) async {
+    final r = await _repository.createDiscountUnlockRequest(
+      trainer: _viewer,
+      client: client,
+      reason: reason,
+    );
+    _feedback(r, '15% discount request sent to Director');
+    return r.isSuccess;
+  }
+
+  Future<bool> createClientTransfer({
+    required Client client,
+    required AppUser fromTrainer,
+    required AppUser toTrainer,
+    required bool permanent,
+    String? fromDay,
+    String? toDay,
+    required String reason,
+  }) async {
+    final r = await _repository.createClientTransferRequest(
+      client: client,
+      fromTrainer: fromTrainer,
+      toTrainer: toTrainer,
+      actor: _viewer,
+      permanent: permanent,
+      fromDay: fromDay,
+      toDay: toDay,
+      reason: reason,
+    );
+    _feedback(r, 'Transfer request submitted');
+    return r.isSuccess;
+  }
+
+  Future<bool> createScheduleChange({
+    required WorkSchedule requested,
+    required String reason,
+  }) async {
+    final r = await _repository.createScheduleChangeRequest(
+      trainer: _viewer,
+      requested: requested,
+      reason: reason,
+    );
+    _feedback(r, 'Schedule change request sent');
     return r.isSuccess;
   }
 

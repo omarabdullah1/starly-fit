@@ -39,7 +39,7 @@ class HudCard extends StatelessWidget {
           color: highlighted ? AppColors.primary : AppColors.border,
           width: highlighted ? 1.2 : 1,
         ),
-        boxShadow: highlighted ? const [BoxShadow(color: Color(0x332BE4F4), blurRadius: 16)] : null,
+        boxShadow: highlighted ? [BoxShadow(color: AppColors.primary.withValues(alpha: 0.22), blurRadius: 16)] : null,
       ),
       child: Material(
         type: MaterialType.transparency,

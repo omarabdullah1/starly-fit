@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../features/auth/ui/screens/crew_login_screen.dart';
 import '../../features/auth/ui/screens/member_login_screen.dart';
+import '../../features/auth/ui/screens/member_qr_join_screen.dart';
 import '../../features/auth/ui/screens/splash_screen.dart';
 import '../../features/auth/ui/screens/welcome_screen.dart';
 import '../../features/breaks/ui/screens/breaks_board_screen.dart';
@@ -12,12 +13,15 @@ import '../../features/clients/ui/screens/client_detail_screen.dart';
 import '../../features/clients/ui/screens/client_form_screen.dart';
 import '../../features/clients/ui/screens/clients_screen.dart';
 import '../../features/clients/ui/screens/metric_form_screen.dart';
+import '../../features/clients/ui/screens/renewal_request_screen.dart';
 import '../../features/history/logic/session_history_state.dart';
 import '../../features/history/ui/screens/session_history_screen.dart';
 import '../../features/home/ui/screens/crew_shell.dart';
 import '../../features/home/ui/screens/member_shell.dart';
 import '../../features/insights/ui/screens/leaderboard_screen.dart';
 import '../../features/requests/ui/screens/leave_request_screen.dart';
+import '../../features/targets/ui/screens/director_settings_screen.dart';
+import '../../features/targets/ui/screens/target_board_screen.dart';
 import '../../features/team/ui/screens/branches_screen.dart';
 import '../../features/team/ui/screens/crew_detail_screen.dart';
 import '../../features/team/ui/screens/crew_form_screen.dart';
@@ -49,7 +53,10 @@ class AppRouter {
       final home = isCrew ? AppRoutes.crew : AppRoutes.member;
       if (loc == AppRoutes.splash || onAuth) return home;
       if (isCrew && loc == AppRoutes.member) return AppRoutes.crew;
-      if (!isCrew && loc != AppRoutes.member && !loc.endsWith('/metric')) {
+      if (!isCrew &&
+          loc != AppRoutes.member &&
+          loc != AppRoutes.renewal &&
+          !loc.endsWith('/metric')) {
         return AppRoutes.member;
       }
       return null;
@@ -67,6 +74,22 @@ class AppRouter {
       GoRoute(
         path: AppRoutes.memberLogin,
         pageBuilder: (context, state) => _slide(state, const MemberLoginScreen()),
+      ),
+      GoRoute(
+        path: AppRoutes.memberQrJoin,
+        pageBuilder: (context, state) => _slide(state, const MemberQrJoinScreen()),
+      ),
+      GoRoute(
+        path: AppRoutes.renewal,
+        pageBuilder: (context, state) => _slide(state, const RenewalRequestScreen()),
+      ),
+      GoRoute(
+        path: AppRoutes.targets,
+        pageBuilder: (context, state) => _slide(state, const TargetBoardScreen()),
+      ),
+      GoRoute(
+        path: AppRoutes.directorSettings,
+        pageBuilder: (context, state) => _slide(state, const DirectorSettingsScreen()),
       ),
       GoRoute(
         path: AppRoutes.member,

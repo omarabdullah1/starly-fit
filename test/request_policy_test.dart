@@ -165,7 +165,7 @@ void main() {
     expect(GymAppConfig.discounted(cfg.priceFor(8, TrainingType.oneToOne), 15), 2040);
 
     final coachQr = QrPayload.coachJoin(trainerId: 't1', branchId: 'b1');
-    expect(QrPayload.parseCoachJoin(coachQr), (trainerId: 't1', branchId: 'b1'));
+    expect(QrPayload.parseCoachJoin(coachQr), (trainerId: 't1', branchId: 'b1', trainerName: null));
     final memberQr = QrPayload.memberPass('c99');
     expect(QrPayload.parseMemberPass(memberQr), 'c99');
   });

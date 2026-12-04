@@ -69,6 +69,7 @@ class TrainerScheduleScreen extends StatelessWidget {
                                 data: QrPayload.coachJoin(
                                   trainerId: trainer.uid,
                                   branchId: trainer.branchId ?? '',
+                                  trainerName: trainer.name,
                                 ),
                                 size: 200,
                               ),

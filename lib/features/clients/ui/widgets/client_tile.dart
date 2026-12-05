@@ -15,21 +15,28 @@ class ClientTile extends StatelessWidget {
     required this.client,
     required this.onTap,
     this.showTrainer = false,
+    this.forTrainerId,
   });
 
   final Client client;
   final VoidCallback onTap;
   final bool showTrainer;
+  final String? forTrainerId;
 
   @override
   Widget build(BuildContext context) {
-    final isGroup = client.trainingType == TrainingType.group;
+    final plan = forTrainerId != null ? client.planFor(forTrainerId!) : null;
+    final status = plan?.subscriptionStatus ?? client.subscriptionStatus;
+    final pkg = plan?.packageSessions ?? client.packageSessions;
+    final rem = plan?.remainingSessions ?? client.remainingSessions;
+    final type = plan?.trainingType ?? client.trainingType;
+    final isGroup = type == TrainingType.group;
     return HudCard(
       onTap: onTap,
-      highlighted: client.subscriptionStatus.isPending || client.hasTransferRequest,
+      highlighted: status.isPending || client.hasTransferRequest,
       accent: client.hasTransferRequest
           ? AppColors.warning
-          : client.subscriptionStatus.isPending
+          : status.isPending
           ? AppColors.info
           : null,
       padding: EdgeInsets.all(12.r),
@@ -38,7 +45,7 @@ class ClientTile extends StatelessWidget {
           InitialsAvatar(
             initials: client.initials,
             gender: client.gender,
-            online: client.subscriptionStatus.isActive,
+            online: status.isActive,
           ),
           SizedBox(width: 12.w),
           Expanded(
@@ -62,7 +69,7 @@ class ClientTile extends StatelessWidget {
                         icon: Icons.swap_horiz_rounded,
                       ),
                     ],
-                    if (client.subscriptionStatus.isPending) ...[
+                    if (status.isPending) ...[
                       SizedBox(width: 6.w),
                       const HudBadge(text: 'Pending', color: AppColors.info),
                     ],
@@ -71,13 +78,13 @@ class ClientTile extends StatelessWidget {
                 SizedBox(height: 2.h),
                 Text(
                   [
-                    if (client.packageSessions > 0)
-                      '${client.remainingSessions}/${client.packageSessions} left'
-                    else
-                      'No plan',
+                    if (pkg > 0) '$rem/$pkg left' else 'No plan',
                     if (client.bmi != null) 'BMI ${BodyMath.fmt(client.bmi)}',
                     '${client.sessionsCompleted} done',
-                    if (showTrainer && client.trainerName != null) client.trainerName!,
+                    if (showTrainer && client.allPlans.length > 1)
+                      '${client.allPlans.length} coaches'
+                    else if (showTrainer && client.trainerName != null)
+                      client.trainerName!,
                   ].join(' · '),
                   style: AppTypography.caption,
                   maxLines: 1,
@@ -86,10 +93,11 @@ class ClientTile extends StatelessWidget {
               ],
             ),
           ),
-          HudBadge(
-            text: client.trainingType.short,
-            color: isGroup ? AppColors.violet : AppColors.primary,
-          ),
+          if (forTrainerId != null || client.allPlans.length <= 1)
+            HudBadge(
+              text: type.short,
+              color: isGroup ? AppColors.violet : AppColors.primary,
+            ),
           SizedBox(width: 4.w),
           const Icon(Icons.chevron_right_rounded, color: AppColors.textSecondary),
         ],

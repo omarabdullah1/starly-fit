@@ -140,7 +140,8 @@ class _DetailViewState extends State<_DetailView> {
                 ),
                 SizedBox(height: 12.h),
               ],
-              _Header(client: client).hudIn(0),
+              _Header(client: client, activePlan: activePlan, isTrainerViewer: me.role.isTrainer)
+                  .hudIn(0),
               SizedBox(height: 12.h),
               _SubscriptionCard(
                 client: client,
@@ -599,12 +600,25 @@ class _SubscriptionCard extends StatelessWidget {
 }
 
 class _Header extends StatelessWidget {
-  const _Header({required this.client});
+  const _Header({
+    required this.client,
+    this.activePlan,
+    this.isTrainerViewer = false,
+  });
 
   final Client client;
+  final CoachSubscription? activePlan;
+  final bool isTrainerViewer;
 
   @override
   Widget build(BuildContext context) {
+    final plans = client.allPlans;
+    final coachLabel = isTrainerViewer && activePlan != null
+        ? activePlan!.trainerName ?? client.trainerName ?? '-'
+        : plans.length > 1
+        ? plans.map((p) => p.trainerName ?? p.trainerId).join(', ')
+        : (activePlan?.trainerName ?? client.trainerName ?? '-');
+    final displayType = activePlan?.trainingType ?? client.trainingType;
     return Padding(
       padding: EdgeInsets.symmetric(vertical: 8.h),
       child: Row(
@@ -625,19 +639,33 @@ class _Header extends StatelessWidget {
                   spacing: 6.w,
                   runSpacing: 6.h,
                   children: [
-                    HudBadge(
-                      text: client.trainingType.label,
-                      color: client.trainingType == TrainingType.group
-                          ? AppColors.violet
-                          : AppColors.primary,
-                    ),
+                    if (isTrainerViewer || plans.length <= 1)
+                      HudBadge(
+                        text: displayType.label,
+                        color: displayType == TrainingType.group
+                            ? AppColors.violet
+                            : AppColors.primary,
+                      )
+                    else
+                      for (final p in plans)
+                        HudBadge(
+                          text: '${p.trainerName?.split(' ').first ?? 'Coach'}: ${p.trainingType.short}',
+                          color: p.trainingType == TrainingType.group
+                              ? AppColors.violet
+                              : AppColors.primary,
+                        ),
                     if (client.age != null)
                       HudBadge(text: '${client.age} yrs', color: AppColors.textSecondary),
                     HudBadge(text: client.gender.label, color: AppColors.textSecondary),
                   ],
                 ),
                 SizedBox(height: 10.h),
-                Text('Coach: ${client.trainerName ?? '-'}', style: AppTypography.caption),
+                Text(
+                  plans.length > 1 && !isTrainerViewer
+                      ? 'Coaches: $coachLabel'
+                      : 'Coach: $coachLabel',
+                  style: AppTypography.caption,
+                ),
                 Text('Phone: ${client.phone}', style: AppTypography.caption),
                 if (client.goal != null)
                   Text(

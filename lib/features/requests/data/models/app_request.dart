@@ -1,7 +1,6 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:equatable/equatable.dart';
 
-import '../../../../core/firebase/firestore_x.dart';
+import '../../../../core/supabase/supabase_x.dart';
 import '../../../../core/utils/date_x.dart';
 import '../../../auth/data/models/app_user.dart';
 
@@ -57,9 +56,9 @@ enum RequestStatus {
   bool get isPending => key.startsWith('pending');
 
   static RequestStatus fromKey(String? k) => RequestStatus.values.firstWhere(
-    (s) => s.key == k,
-    orElse: () => RequestStatus.pendingManager,
-  );
+        (s) => s.key == k,
+        orElse: () => RequestStatus.pendingManager,
+      );
 }
 
 /// Audit trail entry.
@@ -81,28 +80,28 @@ class RequestEvent extends Equatable {
   final String? note;
 
   factory RequestEvent.fromMap(Map<String, dynamic> m) => RequestEvent(
-    byId: FsX.str(m['byId']),
-    byName: FsX.str(m['byName']),
-    role: FsX.str(m['role']),
-    action: FsX.str(m['action']),
-    at: FsX.date(m['at']) ?? DateTime.now(),
-    note: FsX.strOrNull(m['note']),
-  );
+        byId: SbX.str(m, 'byId', 'by_id'),
+        byName: SbX.str(m, 'byName', 'by_name'),
+        role: SbX.str(m, 'role'),
+        action: SbX.str(m, 'action'),
+        at: SbX.ts(SbX.pick(m, 'at')) ?? DateTime.now(),
+        note: SbX.optStr(m, 'note'),
+      );
 
-  Map<String, dynamic> toMap() => {
-    'byId': byId,
-    'byName': byName,
-    'role': role,
-    'action': action,
-    'at': Timestamp.fromDate(at),
-    'note': note,
-  };
+  Map<String, dynamic> toMap() => SbX.compact({
+        'byId': byId,
+        'byName': byName,
+        'role': role,
+        'action': action,
+        'at': SbX.iso(at),
+        'note': note,
+      });
 
   @override
   List<Object?> get props => [byId, action, at, note];
 }
 
-/// Request doc at `requests/{id}`.
+/// Request row in `public.requests`.
 class AppRequest extends Equatable {
   const AppRequest({
     required this.id,
@@ -215,10 +214,14 @@ class AppRequest extends Equatable {
 
   /// Status badge text (shows "Accepted" when a coachJoin awaits member payment).
   String get statusBadgeLabel {
-    if (type == RequestType.coachJoin && status == RequestStatus.pendingMember && coachAccepted) {
+    if (type == RequestType.coachJoin &&
+        status == RequestStatus.pendingMember &&
+        coachAccepted) {
       return 'Accepted';
     }
-    if (type == RequestType.coachJoin && status == RequestStatus.pendingTrainer && coachAccepted) {
+    if (type == RequestType.coachJoin &&
+        status == RequestStatus.pendingTrainer &&
+        coachAccepted) {
       return 'Confirm Payment';
     }
     return status.label;
@@ -226,198 +229,195 @@ class AppRequest extends Equatable {
 
   /// Who has to act now, for "waiting on" labels.
   String get holderLabel => switch (status) {
-    RequestStatus.pendingTrainer =>
-      type == RequestType.coachJoin && coachAccepted
-          ? '${trainerName ?? 'Coach'} (confirm payment)'
-          : (trainerName ?? 'Trainer'),
-    RequestStatus.pendingMember =>
-      type == RequestType.coachJoin && coachAccepted
-          ? '${clientName ?? 'Member'} (select payment)'
-          : (clientName ?? 'Member'),
-    RequestStatus.pendingCover => coverTrainerName ?? 'Cover trainer',
-    RequestStatus.pendingAssistant => 'Assistant',
-    RequestStatus.pendingManager => switch (type) {
-      RequestType.offDayBooking || RequestType.clientTransfer => 'Manager / Assistant',
-      _ => 'Manager',
-    },
-    RequestStatus.pendingDirector => 'Director',
-    _ => '',
-  };
+        RequestStatus.pendingTrainer =>
+          type == RequestType.coachJoin && coachAccepted
+              ? '${trainerName ?? 'Coach'} (confirm payment)'
+              : (trainerName ?? 'Trainer'),
+        RequestStatus.pendingMember =>
+          type == RequestType.coachJoin && coachAccepted
+              ? '${clientName ?? 'Member'} (select payment)'
+              : (clientName ?? 'Member'),
+        RequestStatus.pendingCover => coverTrainerName ?? 'Cover trainer',
+        RequestStatus.pendingAssistant => 'Assistant',
+        RequestStatus.pendingManager => switch (type) {
+            RequestType.offDayBooking || RequestType.clientTransfer => 'Manager / Assistant',
+            _ => 'Manager',
+          },
+        RequestStatus.pendingDirector => 'Director',
+        _ => '',
+      };
 
   String get title => switch (type) {
-    RequestType.offDayBooking => '${clientName ?? 'Member'} · off-day session',
-    RequestType.leave => '$createdByName · leave',
-    RequestType.transfer => '${targetUserName ?? ''} · branch transfer',
-    RequestType.coachJoin =>
-      '${clientName ?? createdByName} ↔ Coach ${trainerName ?? '-'}',
-    RequestType.subscriptionRenewal =>
-      '${clientName ?? createdByName} · ${packageSessions ?? 0} sessions (${trainerName ?? 'Coach'})',
-    RequestType.discountUnlock => '$createdByName · 15% discount unlock',
-    RequestType.clientTransfer =>
-      '${clientName ?? 'Member'} → ${toTrainerName ?? 'New coach'}',
-    RequestType.scheduleChange => '$createdByName · shift change',
-  };
+        RequestType.offDayBooking => '${clientName ?? 'Member'} · off-day session',
+        RequestType.leave => '$createdByName · leave',
+        RequestType.transfer => '${targetUserName ?? ''} · branch transfer',
+        RequestType.coachJoin =>
+          '${clientName ?? createdByName} ↔ Coach ${trainerName ?? '-'}',
+        RequestType.subscriptionRenewal =>
+          '${clientName ?? createdByName} · ${packageSessions ?? 0} sessions (${trainerName ?? 'Coach'})',
+        RequestType.discountUnlock => '$createdByName · 15% discount unlock',
+        RequestType.clientTransfer =>
+          '${clientName ?? 'Member'} → ${toTrainerName ?? 'New coach'}',
+        RequestType.scheduleChange => '$createdByName · shift change',
+      };
 
   String get subtitle => switch (type) {
-    RequestType.offDayBooking =>
-      dayKey == null
-          ? ''
-          : '${DateX.pretty(DateX.parseDay(dayKey!))} · ${DateX.hourLabel(hour ?? 0)}',
-    RequestType.leave =>
-      fromDay == null
-          ? ''
-          : fromDay == toDay || toDay == null
-          ? DateX.pretty(DateX.parseDay(fromDay!))
-          : '${DateX.short(DateX.parseDay(fromDay!))} → ${DateX.short(DateX.parseDay(toDay!))}',
-    RequestType.transfer => 'To ${toBranchName ?? '-'}',
-    RequestType.coachJoin =>
-      !coachAccepted
-          ? 'Awaiting coach approval (${sessionType == 'group' ? 'Group' : '1:1'})'
-          : paymentMethod == null
-          ? 'Accepted · ${packageSessions ?? 0} sessions (${finalAmount?.toStringAsFixed(0) ?? '0'} EGP) — Tap to choose payment'
-          : '${packageSessions ?? 0} sessions · ${paymentMethod == 'instapay' ? 'InstaPay' : 'Cash'}'
-                '${convertedToCash ? ' (Converted to Cash)' : ''}'
-                '${finalAmount != null ? ' · ${finalAmount!.toStringAsFixed(0)} EGP' : ''}',
-    RequestType.subscriptionRenewal =>
-      '${paymentMethod == 'instapay' ? 'InstaPay' : 'Cash'}'
-          '${convertedToCash ? ' (Converted to Cash)' : ''}'
-          '${finalAmount != null ? ' · ${finalAmount!.toStringAsFixed(0)} EGP' : ''}',
-    RequestType.discountUnlock =>
-      clientName != null ? 'For $clientName' : 'Permanent 15% trainer tier',
-    RequestType.clientTransfer =>
-      transferPermanent
-          ? 'From ${trainerName ?? '-'} · Permanent'
-          : 'From ${trainerName ?? '-'} · ${fromDay ?? ''} → ${toDay ?? fromDay ?? ''}',
-    RequestType.scheduleChange =>
-      '${ShiftType.fromKey(requestedShift).label} · '
-          '${DateX.hourLabel(requestedStartHour ?? 6)}–${DateX.hourLabel(requestedEndHour ?? 15)}',
-  };
+        RequestType.offDayBooking => dayKey == null
+            ? ''
+            : '${DateX.pretty(DateX.parseDay(dayKey!))} · ${DateX.hourLabel(hour ?? 0)}',
+        RequestType.leave => fromDay == null
+            ? ''
+            : fromDay == toDay || toDay == null
+                ? DateX.pretty(DateX.parseDay(fromDay!))
+                : '${DateX.short(DateX.parseDay(fromDay!))} → ${DateX.short(DateX.parseDay(toDay!))}',
+        RequestType.transfer => 'To ${toBranchName ?? '-'}',
+        RequestType.coachJoin => !coachAccepted
+            ? 'Awaiting coach approval (${sessionType == 'group' ? 'Group' : '1:1'})'
+            : paymentMethod == null
+                ? 'Accepted · ${packageSessions ?? 0} sessions (${finalAmount?.toStringAsFixed(0) ?? '0'} EGP) — Tap to choose payment'
+                : '${packageSessions ?? 0} sessions · ${paymentMethod == 'instapay' ? 'InstaPay' : 'Cash'}'
+                    '${convertedToCash ? ' (Converted to Cash)' : ''}'
+                    '${finalAmount != null ? ' · ${finalAmount!.toStringAsFixed(0)} EGP' : ''}',
+        RequestType.subscriptionRenewal =>
+          '${paymentMethod == 'instapay' ? 'InstaPay' : 'Cash'}'
+              '${convertedToCash ? ' (Converted to Cash)' : ''}'
+              '${finalAmount != null ? ' · ${finalAmount!.toStringAsFixed(0)} EGP' : ''}',
+        RequestType.discountUnlock =>
+          clientName != null ? 'For $clientName' : 'Permanent 15% trainer tier',
+        RequestType.clientTransfer => transferPermanent
+            ? 'From ${trainerName ?? '-'} · Permanent'
+            : 'From ${trainerName ?? '-'} · ${fromDay ?? ''} → ${toDay ?? fromDay ?? ''}',
+        RequestType.scheduleChange =>
+          '${ShiftType.fromKey(requestedShift).label} · '
+              '${DateX.hourLabel(requestedStartHour ?? 6)}–${DateX.hourLabel(requestedEndHour ?? 15)}',
+      };
 
-  factory AppRequest.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
-    final m = doc.data() ?? const {};
-    return AppRequest(
-      id: doc.id,
-      type: RequestType.fromKey(m['type'] as String?),
-      status: RequestStatus.fromKey(m['status'] as String?),
-      branchId: FsX.str(m['branchId']),
-      createdById: FsX.str(m['createdById']),
-      createdByName: FsX.str(m['createdByName']),
-      createdByRole: FsX.str(m['createdByRole']),
-      createdAt: FsX.date(m['createdAt']) ?? DateTime.now(),
-      trainerId: FsX.strOrNull(m['trainerId']),
-      trainerName: FsX.strOrNull(m['trainerName']),
-      clientId: FsX.strOrNull(m['clientId']),
-      clientName: FsX.strOrNull(m['clientName']),
-      dayKey: FsX.strOrNull(m['dayKey']),
-      hour: FsX.integer(m['hour']),
-      sessionType: FsX.strOrNull(m['sessionType']),
-      coverTrainerId: FsX.strOrNull(m['coverTrainerId']),
-      coverTrainerName: FsX.strOrNull(m['coverTrainerName']),
-      fromDay: FsX.strOrNull(m['fromDay']),
-      toDay: FsX.strOrNull(m['toDay']),
-      reason: FsX.strOrNull(m['reason']),
-      breakApproverId: FsX.strOrNull(m['breakApproverId']),
-      breakApproverName: FsX.strOrNull(m['breakApproverName']),
-      targetUserId: FsX.strOrNull(m['targetUserId']),
-      targetUserName: FsX.strOrNull(m['targetUserName']),
-      toBranchId: FsX.strOrNull(m['toBranchId']),
-      toBranchName: FsX.strOrNull(m['toBranchName']),
-      toTrainerId: FsX.strOrNull(m['toTrainerId']),
-      toTrainerName: FsX.strOrNull(m['toTrainerName']),
-      transferPermanent: FsX.boolean(m['transferPermanent'], true),
-      transferSessions: FsX.integer(m['transferSessions']),
-      packageSessions: FsX.integer(m['packageSessions']),
-      packagePrice: FsX.dbl(m['packagePrice']),
-      discountPct: FsX.integer(m['discountPct']) ?? 0,
-      finalAmount: FsX.dbl(m['finalAmount']),
-      paymentMethod: FsX.strOrNull(m['paymentMethod']),
-      receiptUrl: FsX.strOrNull(m['receiptUrl']),
-      convertedToCash: FsX.boolean(m['convertedToCash']),
-      coachAccepted: FsX.boolean(m['coachAccepted']),
-      requestedShift: FsX.strOrNull(m['requestedShift']),
-      requestedStartHour: FsX.integer(m['requestedStartHour']),
-      requestedEndHour: FsX.integer(m['requestedEndHour']),
-      requestedDays: FsX.intList(m['requestedDays']),
-      history: (m['history'] is List)
-          ? (m['history'] as List)
+  factory AppRequest.fromRow(Map<String, dynamic> m) => AppRequest(
+        id: SbX.str(m, 'id'),
+        type: RequestType.fromKey(SbX.optStr(m, 'type')),
+        status: RequestStatus.fromKey(SbX.optStr(m, 'status')),
+        branchId: SbX.str(m, 'branchId', 'branch_id'),
+        createdById: SbX.str(m, 'createdById', 'created_by_id'),
+        createdByName: SbX.str(m, 'createdByName', 'created_by_name'),
+        createdByRole: SbX.str(m, 'createdByRole', 'created_by_role'),
+        createdAt: SbX.ts(SbX.pick(m, 'createdAt', 'created_at')) ?? DateTime.now(),
+        trainerId: SbX.optStr(m, 'trainerId', 'trainer_id'),
+        trainerName: SbX.optStr(m, 'trainerName', 'trainer_name'),
+        clientId: SbX.optStr(m, 'clientId', 'client_id'),
+        clientName: SbX.optStr(m, 'clientName', 'client_name'),
+        dayKey: SbX.optStr(m, 'dayKey', 'day_key'),
+        hour: SbX.optInt(m, 'hour'),
+        sessionType: SbX.optStr(m, 'sessionType', 'session_type'),
+        coverTrainerId: SbX.optStr(m, 'coverTrainerId', 'cover_trainer_id'),
+        coverTrainerName: SbX.optStr(m, 'coverTrainerName', 'cover_trainer_name'),
+        fromDay: SbX.optStr(m, 'fromDay', 'from_day'),
+        toDay: SbX.optStr(m, 'toDay', 'to_day'),
+        reason: SbX.optStr(m, 'reason'),
+        breakApproverId: SbX.optStr(m, 'breakApproverId', 'break_approver_id'),
+        breakApproverName: SbX.optStr(m, 'breakApproverName', 'break_approver_name'),
+        targetUserId: SbX.optStr(m, 'targetUserId', 'target_user_id'),
+        targetUserName: SbX.optStr(m, 'targetUserName', 'target_user_name'),
+        toBranchId: SbX.optStr(m, 'toBranchId', 'to_branch_id'),
+        toBranchName: SbX.optStr(m, 'toBranchName', 'to_branch_name'),
+        toTrainerId: SbX.optStr(m, 'toTrainerId', 'to_trainer_id'),
+        toTrainerName: SbX.optStr(m, 'toTrainerName', 'to_trainer_name'),
+        transferPermanent: SbX.boolVal(m, 'transferPermanent', 'transfer_permanent', true),
+        transferSessions: SbX.optInt(m, 'transferSessions', 'transfer_sessions'),
+        packageSessions: SbX.optInt(m, 'packageSessions', 'package_sessions'),
+        packagePrice: SbX.optDbl(m, 'packagePrice', 'package_price'),
+        discountPct: SbX.intVal(m, 'discountPct', 'discount_pct'),
+        finalAmount: SbX.optDbl(m, 'finalAmount', 'final_amount'),
+        paymentMethod: SbX.optStr(m, 'paymentMethod', 'payment_method'),
+        receiptUrl: SbX.optStr(m, 'receiptUrl', 'receipt_url'),
+        convertedToCash: SbX.boolVal(m, 'convertedToCash', 'converted_to_cash'),
+        coachAccepted: SbX.boolVal(m, 'coachAccepted', 'coach_accepted'),
+        requestedShift: SbX.optStr(m, 'requestedShift', 'requested_shift'),
+        requestedStartHour: SbX.optInt(
+          m,
+          'requestedStartHour',
+          'requested_start_hour',
+        ),
+        requestedEndHour: SbX.optInt(m, 'requestedEndHour', 'requested_end_hour'),
+        requestedDays: SbX.intList(m, 'requestedDays', 'requested_days'),
+        history: (SbX.pick(m, 'history') is List)
+            ? (SbX.pick(m, 'history') as List)
                 .whereType<Map>()
                 .map((e) => RequestEvent.fromMap(Map<String, dynamic>.from(e)))
                 .toList()
-          : const [],
-      participantIds: FsX.strList(m['participantIds']),
-      cancelReason: FsX.strOrNull(m['cancelReason']),
-      joinsGroup: FsX.boolean(m['joinsGroup']),
-      holdSessionId: FsX.strOrNull(m['holdSessionId']),
-    );
-  }
+            : const [],
+        participantIds: SbX.strList(m, 'participantIds', 'participant_ids'),
+        cancelReason: SbX.optStr(m, 'cancelReason', 'cancel_reason'),
+        joinsGroup: SbX.boolVal(m, 'joinsGroup', 'joins_group'),
+        holdSessionId: SbX.optStr(m, 'holdSessionId', 'hold_session_id'),
+      );
 
-  Map<String, dynamic> toMap() => FsX.compact({
-    'type': type.key,
-    'status': status.key,
-    'branchId': branchId,
-    'createdById': createdById,
-    'createdByName': createdByName,
-    'createdByRole': createdByRole,
-    'createdAt': Timestamp.fromDate(createdAt),
-    'updatedAt': FieldValue.serverTimestamp(),
-    'trainerId': trainerId,
-    'trainerName': trainerName,
-    'clientId': clientId,
-    'clientName': clientName,
-    'dayKey': dayKey,
-    'hour': hour,
-    'sessionType': sessionType,
-    'coverTrainerId': coverTrainerId,
-    'coverTrainerName': coverTrainerName,
-    'fromDay': fromDay,
-    'toDay': toDay,
-    'reason': reason,
-    'breakApproverId': breakApproverId,
-    'breakApproverName': breakApproverName,
-    'targetUserId': targetUserId,
-    'targetUserName': targetUserName,
-    'toBranchId': toBranchId,
-    'toBranchName': toBranchName,
-    'toTrainerId': toTrainerId,
-    'toTrainerName': toTrainerName,
-    'transferPermanent': transferPermanent,
-    'transferSessions': transferSessions,
-    'packageSessions': packageSessions,
-    'packagePrice': packagePrice,
-    'discountPct': discountPct,
-    'finalAmount': finalAmount,
-    'paymentMethod': paymentMethod,
-    'receiptUrl': receiptUrl,
-    'convertedToCash': convertedToCash,
-    'coachAccepted': coachAccepted,
-    'requestedShift': requestedShift,
-    'requestedStartHour': requestedStartHour,
-    'requestedEndHour': requestedEndHour,
-    'requestedDays': requestedDays,
-    'history': history.map((e) => e.toMap()).toList(),
-    'participantIds': participantIds,
-    'cancelReason': cancelReason,
-    'joinsGroup': joinsGroup,
-    'holdSessionId': holdSessionId,
-  });
+  Map<String, dynamic> toRow() => SbX.compact({
+        'type': type.key,
+        'status': status.key,
+        'branch_id': branchId,
+        'created_by_id': createdById,
+        'created_by_name': createdByName,
+        'created_by_role': createdByRole,
+        'created_at': SbX.iso(createdAt),
+        'updated_at': SbX.iso(DateTime.now()),
+        'trainer_id': trainerId,
+        'trainer_name': trainerName,
+        'client_id': clientId,
+        'client_name': clientName,
+        'day_key': dayKey,
+        'hour': hour,
+        'session_type': sessionType,
+        'cover_trainer_id': coverTrainerId,
+        'cover_trainer_name': coverTrainerName,
+        'from_day': fromDay,
+        'to_day': toDay,
+        'reason': reason,
+        'break_approver_id': breakApproverId,
+        'break_approver_name': breakApproverName,
+        'target_user_id': targetUserId,
+        'target_user_name': targetUserName,
+        'to_branch_id': toBranchId,
+        'to_branch_name': toBranchName,
+        'to_trainer_id': toTrainerId,
+        'to_trainer_name': toTrainerName,
+        'transfer_permanent': transferPermanent,
+        'transfer_sessions': transferSessions,
+        'package_sessions': packageSessions,
+        'package_price': packagePrice,
+        'discount_pct': discountPct,
+        'final_amount': finalAmount,
+        'payment_method': paymentMethod,
+        'receipt_url': receiptUrl,
+        'converted_to_cash': convertedToCash,
+        'coach_accepted': coachAccepted,
+        'requested_shift': requestedShift,
+        'requested_start_hour': requestedStartHour,
+        'requested_end_hour': requestedEndHour,
+        'requested_days': requestedDays,
+        'history': history.map((e) => e.toMap()).toList(),
+        'participant_ids': participantIds,
+        'cancel_reason': cancelReason,
+        'joins_group': joinsGroup,
+        'hold_session_id': holdSessionId,
+      });
 
   @override
   List<Object?> get props => [
-    id,
-    type,
-    status,
-    history,
-    coverTrainerId,
-    cancelReason,
-    joinsGroup,
-    holdSessionId,
-    participantIds,
-    paymentMethod,
-    receiptUrl,
-    convertedToCash,
-    coachAccepted,
-    discountPct,
-    finalAmount,
-    toTrainerId,
-  ];
+        id,
+        type,
+        status,
+        history,
+        coverTrainerId,
+        cancelReason,
+        joinsGroup,
+        holdSessionId,
+        participantIds,
+        paymentMethod,
+        receiptUrl,
+        convertedToCash,
+        coachAccepted,
+        discountPct,
+        finalAmount,
+        toTrainerId,
+      ];
 }

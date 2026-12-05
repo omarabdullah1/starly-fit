@@ -1,7 +1,6 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:equatable/equatable.dart';
 
-import '../../../../core/firebase/firestore_x.dart';
+import '../../../../core/supabase/supabase_x.dart';
 import '../../../auth/data/models/user_role.dart';
 
 /// How a member trains with their coach.
@@ -39,13 +38,13 @@ enum SubscriptionStatus {
   bool get isActive => this == SubscriptionStatus.active;
 
   static SubscriptionStatus fromKey(String? key) => switch (key) {
-    'pending_activation' => SubscriptionStatus.pendingActivation,
-    'expired' => SubscriptionStatus.expired,
-    _ => SubscriptionStatus.active,
-  };
+        'pending_activation' => SubscriptionStatus.pendingActivation,
+        'expired' => SubscriptionStatus.expired,
+        _ => SubscriptionStatus.active,
+      };
 }
 
-/// Per-coach subscription snapshot stored inside `clients/{id}.coachPlans[trainerId]`.
+/// Per-coach subscription snapshot stored inside `clients.coach_plans[trainerId]`.
 class CoachSubscription extends Equatable {
   const CoachSubscription({
     required this.trainerId,
@@ -78,54 +77,59 @@ class CoachSubscription extends Equatable {
   bool get canBook =>
       subscriptionStatus.isActive && (packageSessions == 0 || remainingSessions > 0);
 
-  factory CoachSubscription.fromMap(String trainerId, Map<String, dynamic> m) => CoachSubscription(
-    trainerId: trainerId,
-    trainerName: FsX.strOrNull(m['trainerName']),
-    branchId: FsX.strOrNull(m['branchId']),
-    subscriptionStatus: SubscriptionStatus.fromKey(m['subscriptionStatus'] as String?),
-    trainingType: TrainingType.fromKey(m['trainingType'] as String?),
-    packageSessions: FsX.integer(m['packageSessions']) ?? 0,
-    remainingSessions: FsX.integer(m['remainingSessions']) ?? 0,
-    packagePrice: FsX.dbl(m['packagePrice']) ?? 0,
-    discountPct: FsX.integer(m['discountPct']) ?? 0,
-    paidAmount: FsX.dbl(m['paidAmount']) ?? 0,
-    paymentMethod: FsX.strOrNull(m['paymentMethod']),
-    activatedAt: FsX.date(m['activatedAt']),
-  );
+  factory CoachSubscription.fromMap(String trainerId, Map<String, dynamic> m) =>
+      CoachSubscription(
+        trainerId: trainerId,
+        trainerName: SbX.optStr(m, 'trainerName', 'trainer_name'),
+        branchId: SbX.optStr(m, 'branchId', 'branch_id'),
+        subscriptionStatus: SubscriptionStatus.fromKey(
+          SbX.optStr(m, 'subscriptionStatus', 'subscription_status'),
+        ),
+        trainingType: TrainingType.fromKey(
+          SbX.optStr(m, 'trainingType', 'training_type'),
+        ),
+        packageSessions: SbX.intVal(m, 'packageSessions', 'package_sessions'),
+        remainingSessions: SbX.intVal(m, 'remainingSessions', 'remaining_sessions'),
+        packagePrice: SbX.dbl(m, 'packagePrice', 'package_price'),
+        discountPct: SbX.intVal(m, 'discountPct', 'discount_pct'),
+        paidAmount: SbX.dbl(m, 'paidAmount', 'paid_amount'),
+        paymentMethod: SbX.optStr(m, 'paymentMethod', 'payment_method'),
+        activatedAt: SbX.ts(SbX.pick(m, 'activatedAt', 'activated_at')),
+      );
 
-  Map<String, dynamic> toMap() => FsX.compact({
-    'trainerId': trainerId,
-    'trainerName': trainerName,
-    'branchId': branchId,
-    'subscriptionStatus': subscriptionStatus.key,
-    'trainingType': trainingType.key,
-    'packageSessions': packageSessions,
-    'remainingSessions': remainingSessions,
-    'packagePrice': packagePrice,
-    'discountPct': discountPct,
-    'paidAmount': paidAmount,
-    'paymentMethod': paymentMethod,
-    'activatedAt': FsX.ts(activatedAt),
-  });
+  Map<String, dynamic> toMap() => SbX.compact({
+        'trainerId': trainerId,
+        'trainerName': trainerName,
+        'branchId': branchId,
+        'subscriptionStatus': subscriptionStatus.key,
+        'trainingType': trainingType.key,
+        'packageSessions': packageSessions,
+        'remainingSessions': remainingSessions,
+        'packagePrice': packagePrice,
+        'discountPct': discountPct,
+        'paidAmount': paidAmount,
+        'paymentMethod': paymentMethod,
+        'activatedAt': SbX.iso(activatedAt),
+      });
 
   @override
   List<Object?> get props => [
-    trainerId,
-    trainerName,
-    branchId,
-    subscriptionStatus,
-    trainingType,
-    packageSessions,
-    remainingSessions,
-    packagePrice,
-    discountPct,
-    paidAmount,
-    paymentMethod,
-    activatedAt,
-  ];
+        trainerId,
+        trainerName,
+        branchId,
+        subscriptionStatus,
+        trainingType,
+        packageSessions,
+        remainingSessions,
+        packagePrice,
+        discountPct,
+        paidAmount,
+        paymentMethod,
+        activatedAt,
+      ];
 }
 
-/// Member (gym client) record at `clients/{id}`.
+/// Member (gym client) record in `public.clients`.
 class Client extends Equatable {
   const Client({
     required this.id,
@@ -187,7 +191,7 @@ class Client extends Equatable {
   final String? goal;
   final String? medicalNotes;
 
-  /// Firebase Auth uid of the member login.
+  /// Supabase Auth uid of the member login.
   final String? authUid;
 
   // Subscription & QR state (primary / fallback).
@@ -228,7 +232,7 @@ class Client extends Equatable {
     return set.toList();
   }
 
-  /// Subscription details for a specific [tid] (falls back to top-level for legacy docs).
+  /// Subscription details for a specific [tid] (falls back to top-level for legacy rows).
   CoachSubscription? planFor(String tid) {
     final p = coachPlans[tid];
     if (p != null) return p;
@@ -259,7 +263,8 @@ class Client extends Equatable {
     return const [];
   }
 
-  bool get canBook => subscriptionStatus.isActive && (packageSessions == 0 || remainingSessions > 0);
+  bool get canBook =>
+      subscriptionStatus.isActive && (packageSessions == 0 || remainingSessions > 0);
 
   bool canBookWith(String tid) {
     final p = planFor(tid);
@@ -276,9 +281,9 @@ class Client extends Equatable {
     return parts.take(2).map((p) => p[0].toUpperCase()).join();
   }
 
-  factory Client.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
-    final m = doc.data() ?? const {};
-    final rawPlans = FsX.map(m['coachPlans']);
+  factory Client.fromRow(Map<String, dynamic> m) {
+    final id = SbX.str(m, 'id');
+    final rawPlans = SbX.jsonMap(m, 'coachPlans', 'coach_plans');
     final plans = <String, CoachSubscription>{};
     for (final entry in rawPlans.entries) {
       if (entry.value is Map) {
@@ -289,98 +294,123 @@ class Client extends Equatable {
       }
     }
     return Client(
-      id: doc.id,
-      name: FsX.str(m['name'], 'Member'),
-      phone: FsX.str(m['phone']),
-      trainerId: FsX.str(m['trainerId']),
-      trainerName: FsX.strOrNull(m['trainerName']),
-      trainerIds: FsX.strList(m['trainerIds']),
+      id: id,
+      name: SbX.str(m, 'name', null, 'Member'),
+      phone: SbX.str(m, 'phone'),
+      trainerId: SbX.str(m, 'trainerId', 'trainer_id'),
+      trainerName: SbX.optStr(m, 'trainerName', 'trainer_name'),
+      trainerIds: SbX.strList(m, 'trainerIds', 'trainer_ids'),
       coachPlans: plans,
-      branchId: FsX.str(m['branchId']),
-      age: FsX.integer(m['age']),
-      gender: Gender.fromKey(m['gender'] as String?),
-      heightCm: FsX.dbl(m['heightCm']),
-      weightKg: FsX.dbl(m['weightKg']),
-      bmi: FsX.dbl(m['bmi']),
-      bodyFatPct: FsX.dbl(m['bodyFatPct']),
-      muscleMassKg: FsX.dbl(m['muscleMassKg']),
-      trainingType: TrainingType.fromKey(m['trainingType'] as String?),
-      goal: FsX.strOrNull(m['goal']),
-      medicalNotes: FsX.strOrNull(m['medicalNotes']),
-      authUid: FsX.strOrNull(m['authUid']),
-      subscriptionStatus: SubscriptionStatus.fromKey(m['subscriptionStatus'] as String?),
-      packageSessions: FsX.integer(m['packageSessions']) ?? 0,
-      remainingSessions: FsX.integer(m['remainingSessions']) ?? 0,
-      packagePrice: FsX.dbl(m['packagePrice']) ?? 0,
-      discountPct: FsX.integer(m['discountPct']) ?? 0,
-      paidAmount: FsX.dbl(m['paidAmount']) ?? 0,
-      paymentMethod: FsX.strOrNull(m['paymentMethod']),
-      qrToken: FsX.strOrNull(m['qrToken']) ?? doc.id,
-      hasTransferRequest: FsX.boolean(m['hasTransferRequest']),
-      pendingTransferReason: FsX.strOrNull(m['pendingTransferReason']),
-      activatedAt: FsX.date(m['activatedAt']),
-      xp: FsX.integer(m['xp']) ?? 0,
-      sessionsCompleted: FsX.integer(m['sessionsCompleted']) ?? 0,
-      metricsCount: FsX.integer(m['metricsCount']) ?? 0,
-      lastMetricAt: FsX.date(m['lastMetricAt']),
-      createdAt: FsX.date(m['createdAt']),
+      branchId: SbX.str(m, 'branchId', 'branch_id'),
+      age: SbX.optInt(m, 'age'),
+      gender: Gender.fromKey(SbX.optStr(m, 'gender')),
+      heightCm: SbX.optDbl(m, 'heightCm', 'height_cm'),
+      weightKg: SbX.optDbl(m, 'weightKg', 'weight_kg'),
+      bmi: SbX.optDbl(m, 'bmi'),
+      bodyFatPct: SbX.optDbl(m, 'bodyFatPct', 'body_fat_pct'),
+      muscleMassKg: SbX.optDbl(m, 'muscleMassKg', 'muscle_mass_kg'),
+      trainingType: TrainingType.fromKey(SbX.optStr(m, 'trainingType', 'training_type')),
+      goal: SbX.optStr(m, 'goal'),
+      medicalNotes: SbX.optStr(m, 'medicalNotes', 'medical_notes'),
+      authUid: SbX.optStr(m, 'authUid', 'auth_uid'),
+      subscriptionStatus: SubscriptionStatus.fromKey(
+        SbX.optStr(m, 'subscriptionStatus', 'subscription_status'),
+      ),
+      packageSessions: SbX.intVal(m, 'packageSessions', 'package_sessions'),
+      remainingSessions: SbX.intVal(m, 'remainingSessions', 'remaining_sessions'),
+      packagePrice: SbX.dbl(m, 'packagePrice', 'package_price'),
+      discountPct: SbX.intVal(m, 'discountPct', 'discount_pct'),
+      paidAmount: SbX.dbl(m, 'paidAmount', 'paid_amount'),
+      paymentMethod: SbX.optStr(m, 'paymentMethod', 'payment_method'),
+      qrToken: SbX.optStr(m, 'qrToken', 'qr_token') ?? id,
+      hasTransferRequest: SbX.boolVal(m, 'hasTransferRequest', 'has_transfer_request'),
+      pendingTransferReason: SbX.optStr(
+        m,
+        'pendingTransferReason',
+        'pending_transfer_reason',
+      ),
+      activatedAt: SbX.ts(SbX.pick(m, 'activatedAt', 'activated_at')),
+      xp: SbX.intVal(m, 'xp'),
+      sessionsCompleted: SbX.intVal(m, 'sessionsCompleted', 'sessions_completed'),
+      metricsCount: SbX.intVal(m, 'metricsCount', 'metrics_count'),
+      lastMetricAt: SbX.ts(SbX.pick(m, 'lastMetricAt', 'last_metric_at')),
+      createdAt: SbX.ts(SbX.pick(m, 'createdAt', 'created_at')),
     );
   }
 
-  /// Fields editable from the member form.
+  /// Fields editable from the member form (snake_case for Postgres).
+  Map<String, dynamic> toProfileRow() => {
+        'name': name,
+        'phone': phone,
+        'trainer_id': trainerId,
+        'trainer_name': trainerName,
+        'branch_id': branchId,
+        'age': age,
+        'gender': gender.key,
+        'height_cm': heightCm,
+        'weight_kg': weightKg,
+        'bmi': bmi,
+        'body_fat_pct': bodyFatPct,
+        'muscle_mass_kg': muscleMassKg,
+        'training_type': trainingType.key,
+        'goal': goal,
+        'medical_notes': medicalNotes,
+      };
+
+  /// Camel-case map used by `manage-accounts` Edge Function `create_member`.
   Map<String, dynamic> toProfileMap() => {
-    'name': name,
-    'phone': phone,
-    'trainerId': trainerId,
-    'trainerName': trainerName,
-    'branchId': branchId,
-    'age': age,
-    'gender': gender.key,
-    'heightCm': heightCm,
-    'weightKg': weightKg,
-    'bmi': bmi,
-    'bodyFatPct': bodyFatPct,
-    'muscleMassKg': muscleMassKg,
-    'trainingType': trainingType.key,
-    'goal': goal,
-    'medicalNotes': medicalNotes,
-  };
+        'name': name,
+        'phone': phone,
+        'trainerId': trainerId,
+        'trainerName': trainerName,
+        'branchId': branchId,
+        'age': age,
+        'gender': gender.key,
+        'heightCm': heightCm,
+        'weightKg': weightKg,
+        'bmi': bmi,
+        'bodyFatPct': bodyFatPct,
+        'muscleMassKg': muscleMassKg,
+        'trainingType': trainingType.key,
+        'goal': goal,
+        'medicalNotes': medicalNotes,
+      };
 
   @override
   List<Object?> get props => [
-    id,
-    name,
-    phone,
-    trainerId,
-    trainerName,
-    trainerIds,
-    coachPlans,
-    branchId,
-    age,
-    gender,
-    heightCm,
-    weightKg,
-    bmi,
-    bodyFatPct,
-    muscleMassKg,
-    trainingType,
-    goal,
-    medicalNotes,
-    authUid,
-    subscriptionStatus,
-    packageSessions,
-    remainingSessions,
-    packagePrice,
-    discountPct,
-    paidAmount,
-    paymentMethod,
-    qrToken,
-    hasTransferRequest,
-    pendingTransferReason,
-    activatedAt,
-    xp,
-    sessionsCompleted,
-    metricsCount,
-    lastMetricAt,
-  ];
+        id,
+        name,
+        phone,
+        trainerId,
+        trainerName,
+        trainerIds,
+        coachPlans,
+        branchId,
+        age,
+        gender,
+        heightCm,
+        weightKg,
+        bmi,
+        bodyFatPct,
+        muscleMassKg,
+        trainingType,
+        goal,
+        medicalNotes,
+        authUid,
+        subscriptionStatus,
+        packageSessions,
+        remainingSessions,
+        packagePrice,
+        discountPct,
+        paidAmount,
+        paymentMethod,
+        qrToken,
+        hasTransferRequest,
+        pendingTransferReason,
+        activatedAt,
+        xp,
+        sessionsCompleted,
+        metricsCount,
+        lastMetricAt,
+      ];
 }

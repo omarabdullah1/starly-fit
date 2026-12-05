@@ -1,56 +1,56 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+import 'dart:async';
 
-import '../../../../core/firebase/firestore_paths.dart';
-import '../../../../core/firebase/firestore_x.dart';
-import '../../../../core/utils/body_math.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../../../../core/supabase/supabase_config.dart';
+import '../../../../core/supabase/supabase_tables.dart';
 import '../../../../core/utils/phone.dart';
 import '../../../../core/utils/result.dart';
-import '../../../clients/data/models/body_metric.dart';
 import '../../../clients/data/models/client.dart';
-import '../../../requests/data/models/app_request.dart';
 import '../models/app_user.dart';
 import '../models/user_role.dart';
 import 'auth_repository.dart';
 
-/// Firebase-backed authentication repository.
 class AuthRepositoryImpl implements AuthRepository {
-  AuthRepositoryImpl({FirebaseAuth? auth, FirebaseFirestore? firestore})
-    : _auth = auth ?? FirebaseAuth.instance,
-      _db = firestore ?? FirebaseFirestore.instance;
+  AuthRepositoryImpl({SupabaseClient? client})
+      : _sb = client ?? Supabase.instance.client;
 
-  final FirebaseAuth _auth;
-  final FirebaseFirestore _db;
-
-  DocumentReference<Map<String, dynamic>> _userDoc(String uid) =>
-      _db.collection(FirestorePaths.users).doc(uid);
+  final SupabaseClient _sb;
 
   @override
-  Future<Result<AppUser>> signInCrew({required String email, required String password}) => guard(
-    () async {
-      final cred = await _auth.signInWithEmailAndPassword(email: email.trim(), password: password);
-      final user = await _loadProfile(cred.user!.uid);
-      if (!user.role.isCrew) {
-        await _auth.signOut();
-        throw Exception('This is a member account. Use member login.');
-      }
-      return user;
-    },
-  );
-
-  @override
-  Future<Result<AppUser>> signInMember({required String phone, required String password}) =>
+  Future<Result<AppUser>> signInCrew({
+    required String email,
+    required String password,
+  }) =>
       guard(() async {
-        final cred = await _auth.signInWithEmailAndPassword(
-          email: PhoneX.memberEmail(phone),
+        final res = await _sb.auth.signInWithPassword(
+          email: email.trim(),
           password: password,
         );
-        final user = await _loadProfile(cred.user!.uid);
-        if (user.role.isCrew) {
-          await _auth.signOut();
-          throw Exception('Crew accounts must use the crew login.');
+        final uid = res.user?.id;
+        if (uid == null) throw Exception('Sign-in returned no user.');
+        final profile = await _loadAndCheckUser(uid);
+        if (profile.role == UserRole.client) {
+          await _sb.auth.signOut();
+          throw Exception('Members must sign in on the Member tab using phone & password.');
         }
-        return user;
+        return profile;
+      });
+
+  @override
+  Future<Result<AppUser>> signInMember({
+    required String phone,
+    required String password,
+  }) =>
+      guard(() async {
+        final email = PhoneX.memberEmail(phone);
+        final res = await _sb.auth.signInWithPassword(
+          email: email,
+          password: password,
+        );
+        final uid = res.user?.id;
+        if (uid == null) throw Exception('Sign-in returned no user.');
+        return _loadAndCheckUser(uid);
       });
 
   @override
@@ -66,163 +66,94 @@ class AuthRepositoryImpl implements AuthRepository {
     double? weightKg,
     String? goal,
     TrainingType trainingType = TrainingType.oneToOne,
-  }) => guard(() async {
-    final normalizedPhone = PhoneX.normalize(phone);
-    final email = PhoneX.memberEmail(normalizedPhone);
+  }) =>
+      guard(() async {
+        final normPhone = PhoneX.normalize(phone);
+        if (normPhone.length < 7) {
+          throw Exception('Enter a valid phone number.');
+        }
+        if (password.trim().length < 6) {
+          throw Exception('Password must be at least 6 characters.');
+        }
 
-    // Create auth account first so Firestore rules see the signed-in user.
-    final cred = await _auth.createUserWithEmailAndPassword(email: email, password: password);
-    final uid = cred.user!.uid;
-
-    try {
-      final trainerSnap = await _userDoc(trainerId).get();
-      if (!trainerSnap.exists) {
-        throw Exception('Coach QR code is invalid.');
-      }
-      final trainer = AppUser.fromDoc(trainerSnap);
-      if (!trainer.role.isTrainer) {
-        throw Exception('Scanned QR does not belong to a trainer.');
-      }
-      final resolvedBranch = branchId.isNotEmpty ? branchId : (trainer.branchId ?? '');
-
-      final clientRef = _db.collection(FirestorePaths.clients).doc();
-      final reqRef = _db.collection(FirestorePaths.requests).doc();
-      final bmi = BodyMath.bmi(weightKg: weightKg, heightCm: heightCm);
-      final user = AppUser(
-        uid: uid,
-        role: UserRole.client,
-        name: name.trim(),
-        phone: normalizedPhone,
-        gender: gender,
-        branchId: resolvedBranch,
-        trainerId: trainer.uid,
-        clientId: clientRef.id,
-        active: true,
-      );
-
-      final batch = _db.batch();
-      batch.set(_userDoc(uid), user.toMap());
-      batch.set(
-        clientRef,
-        FsX.compact({
-          'name': name.trim(),
-          'phone': normalizedPhone,
-          'trainerId': trainer.uid,
-          'trainerName': trainer.name,
-          'trainerIds': const <String>[],
-          'coachPlans': const <String, dynamic>{},
-          'branchId': resolvedBranch,
-          'age': age,
-          'gender': gender.key,
-          'heightCm': heightCm,
-          'weightKg': weightKg,
-          'bmi': bmi,
-          'trainingType': trainingType.key,
-          'goal': goal?.trim().isEmpty == true ? null : goal?.trim(),
-          'authUid': uid,
-          'subscriptionStatus': SubscriptionStatus.pendingActivation.key,
-          'packageSessions': 0,
-          'remainingSessions': 0,
-          'packagePrice': 0,
-          'discountPct': 0,
-          'paidAmount': 0,
-          'qrToken': clientRef.id,
-          'hasTransferRequest': false,
-          'xp': 0,
-          'sessionsCompleted': 0,
-          'metricsCount': weightKg != null ? 1 : 0,
-          if (weightKg != null) 'lastMetricAt': FieldValue.serverTimestamp(),
-          'createdBy': uid,
-          'createdAt': FieldValue.serverTimestamp(),
-        }),
-      );
-      batch.set(
-        reqRef,
-        AppRequest(
-          id: reqRef.id,
-          type: RequestType.coachJoin,
-          status: RequestStatus.pendingTrainer,
-          branchId: resolvedBranch,
-          createdById: uid,
-          createdByName: name.trim(),
-          createdByRole: UserRole.client.key,
-          createdAt: DateTime.now(),
-          trainerId: trainer.uid,
-          trainerName: trainer.name,
-          clientId: clientRef.id,
-          clientName: name.trim(),
-          sessionType: trainingType.key,
-          coachAccepted: false,
-          history: [
-            RequestEvent(
-              byId: uid,
-              byName: name.trim(),
-              role: UserRole.client.label,
-              action: 'Requested to join coach',
-              at: DateTime.now(),
-            ),
-          ],
-          participantIds: [uid, trainer.uid],
-        ).toMap(),
-      );
-      if (weightKg != null) {
-        batch.set(
-          clientRef.collection(FirestorePaths.metrics).doc(),
-          BodyMetric(
-            id: '',
-            date: DateTime.now(),
-            weightKg: weightKg,
-            heightCm: heightCm,
-            bmi: bmi,
-            notes: 'QR Registration',
-            enteredBy: uid,
-            enteredByName: name.trim(),
-            enteredByRole: UserRole.client.key,
-          ).toMap(),
+        final fnRes = await _sb.functions.invoke(
+          SupabaseConfig.manageAccountsFunction,
+          body: {
+            'action': 'register_member_qr',
+            'trainerId': trainerId,
+            'branchId': branchId,
+            'name': name.trim(),
+            'phone': normPhone,
+            'password': password.trim(),
+            'gender': gender.key,
+            'age': ?age,
+            'heightCm': ?heightCm,
+            'weightKg': ?weightKg,
+            if (goal != null && goal.trim().isNotEmpty) 'goal': goal.trim(),
+            'trainingType': trainingType.key,
+          },
         );
-      }
-      await batch.commit();
-      return user;
-    } catch (e) {
-      await cred.user?.delete().catchError((_) {});
-      await _auth.signOut();
-      rethrow;
-    }
-  });
 
-  Future<AppUser> _loadProfile(String uid) async {
-    final snap = await _userDoc(uid).get();
-    if (!snap.exists) {
-      await _auth.signOut();
-      throw Exception('No profile found for this account. Contact your gym.');
-    }
-    final user = AppUser.fromDoc(snap);
-    if (!user.active) {
-      await _auth.signOut();
-      throw Exception('This account is disabled.');
-    }
-    return user;
-  }
+        final data = fnRes.data is Map
+            ? Map<String, dynamic>.from(fnRes.data as Map)
+            : <String, dynamic>{};
+        if (fnRes.status >= 400 || data['error'] != null) {
+          throw Exception(data['error'] ?? 'Could not complete registration.');
+        }
+
+        final email = (data['email'] as String?) ?? PhoneX.memberEmail(normPhone);
+        final signInRes = await _sb.auth.signInWithPassword(
+          email: email,
+          password: password.trim(),
+        );
+        final uid = signInRes.user?.id ?? (data['uid'] as String?);
+        if (uid == null) {
+          throw Exception('Account created, but sign-in failed.');
+        }
+        return _loadAndCheckUser(uid);
+      });
 
   @override
   Future<AppUser?> restoreSession() async {
-    final current = _auth.currentUser;
-    if (current == null) return null;
+    final user = _sb.auth.currentUser;
+    if (user == null) return null;
     try {
-      return await _loadProfile(current.uid);
+      return await _loadAndCheckUser(user.id);
     } catch (_) {
       return null;
     }
   }
 
   @override
-  Stream<AppUser?> watchProfile(String uid) =>
-      _userDoc(uid).snapshots().map((s) => s.exists ? AppUser.fromDoc(s) : null);
+  Stream<AppUser?> watchProfile(String uid) => _sb
+      .from(SupabaseTables.users)
+      .stream(primaryKey: ['id'])
+      .eq('id', uid)
+      .map((rows) => rows.isEmpty ? null : AppUser.fromRow(rows.first));
+
+  Future<AppUser> _loadAndCheckUser(String uid) async {
+    final row = await _sb
+        .from(SupabaseTables.users)
+        .select()
+        .eq('id', uid)
+        .maybeSingle();
+    if (row == null) {
+      await _sb.auth.signOut();
+      throw Exception('Account profile not found. Ask your manager.');
+    }
+    final user = AppUser.fromRow(row);
+    if (!user.active) {
+      await _sb.auth.signOut();
+      throw Exception('Account disabled. Contact your manager.');
+    }
+    return user;
+  }
 
   @override
-  Future<void> signOut() => _auth.signOut();
+  Future<void> signOut() => _sb.auth.signOut();
 
   @override
-  Future<Result<void>> sendPasswordReset(String email) =>
-      guard(() => _auth.sendPasswordResetEmail(email: email.trim()));
+  Future<Result<void>> sendPasswordReset(String email) => guard(() async {
+        await _sb.auth.resetPasswordForEmail(email.trim());
+      });
 }

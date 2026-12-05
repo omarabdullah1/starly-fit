@@ -1,6 +1,7 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
-import '../../../../core/firebase/firestore_paths.dart';
+import '../../../../core/supabase/supabase_tables.dart';
+import '../../../../core/supabase/supabase_x.dart';
 import '../../../../core/utils/result.dart';
 import '../../../auth/data/models/app_user.dart';
 import '../../../clients/data/models/subscription_package.dart';
@@ -9,46 +10,63 @@ import '../models/branch_target.dart';
 import 'targets_repository.dart';
 
 class TargetsRepositoryImpl implements TargetsRepository {
-  TargetsRepositoryImpl({FirebaseFirestore? firestore})
-    : _db = firestore ?? FirebaseFirestore.instance;
+  TargetsRepositoryImpl({SupabaseClient? client})
+      : _sb = client ?? Supabase.instance.client;
 
-  final FirebaseFirestore _db;
-
-  DocumentReference<Map<String, dynamic>> get _configDoc =>
-      _db.collection(FirestorePaths.settings).doc('app_config');
-
-  CollectionReference<Map<String, dynamic>> get _targets =>
-      _db.collection(FirestorePaths.targets);
-
-  CollectionReference<Map<String, dynamic>> get _comments =>
-      _db.collection(FirestorePaths.trainerComments);
+  final SupabaseClient _sb;
 
   @override
-  Stream<GymAppConfig> watchAppConfig() =>
-      _configDoc.snapshots().map((s) => s.exists ? GymAppConfig.fromDoc(s) : const GymAppConfig());
+  Stream<GymAppConfig> watchAppConfig() => _sb
+      .from(SupabaseTables.appSettings)
+      .stream(primaryKey: ['id'])
+      .eq('id', SupabaseTables.appConfigId)
+      .map(
+        (rows) =>
+            rows.isEmpty ? const GymAppConfig() : GymAppConfig.fromRow(rows.first),
+      );
 
   @override
   Future<GymAppConfig> fetchAppConfig() async {
-    final s = await _configDoc.get();
-    return s.exists ? GymAppConfig.fromDoc(s) : const GymAppConfig();
+    final row = await _sb
+        .from(SupabaseTables.appSettings)
+        .select()
+        .eq('id', SupabaseTables.appConfigId)
+        .maybeSingle();
+    return row == null ? const GymAppConfig() : GymAppConfig.fromRow(row);
   }
 
   @override
-  Future<Result<void>> saveAppConfig(GymAppConfig config) =>
-      guard(() => _configDoc.set(config.toMap(), SetOptions(merge: true)));
+  Future<Result<void>> saveAppConfig(GymAppConfig config) => guard(() async {
+        await _sb.from(SupabaseTables.appSettings).upsert(config.toRow());
+      });
 
   @override
-  Stream<BranchTarget?> watchBranchTarget(String branchId, int year, int month) {
-    final id = FirestorePaths.targetId(branchId, year, month);
-    return _targets.doc(id).snapshots().map((s) => s.exists ? BranchTarget.fromDoc(s) : null);
-  }
+  Stream<BranchTarget?> watchBranchTarget(
+    String branchId,
+    int year,
+    int month,
+  ) =>
+      _sb
+          .from(SupabaseTables.targets)
+          .stream(primaryKey: ['id'])
+          .eq('id', SupabaseTables.targetId(branchId, year, month))
+          .map((rows) => rows.isEmpty ? null : BranchTarget.fromRow(rows.first));
 
   @override
-  Stream<List<BranchTarget>> watchMonthTargets(int year, int month) => _targets
-      .where('year', isEqualTo: year)
-      .where('month', isEqualTo: month)
-      .snapshots()
-      .map((s) => s.docs.map(BranchTarget.fromDoc).toList());
+  Stream<List<BranchTarget>> watchMonthTargets(int year, int month) => _sb
+      .from(SupabaseTables.targets)
+      .stream(primaryKey: ['id'])
+      .eq('year', year)
+      .map((rows) {
+        final list = rows
+            .where((r) => (r['month'] as num?)?.toInt() == month)
+            .map(BranchTarget.fromRow)
+            .toList();
+        list.sort(
+          (a, b) => a.branchName.toLowerCase().compareTo(b.branchName.toLowerCase()),
+        );
+        return list;
+      });
 
   @override
   Future<Result<void>> setBranchTarget({
@@ -57,32 +75,57 @@ class TargetsRepositoryImpl implements TargetsRepository {
     required int month,
     required double totalTarget,
     required AppUser actor,
-  }) => guard(() async {
-    if (!actor.role.isDirector) {
-      throw Exception('Only the Fitness Director can set branch targets.');
-    }
-    final id = FirestorePaths.targetId(branch.id, year, month);
-    final ev = TargetEvent(
-      action: 'branch_target',
-      summary: 'Set ${branch.name} monthly target to ${totalTarget.toStringAsFixed(0)} EGP',
-      actorId: actor.uid,
-      actorName: actor.name,
-      actorRole: actor.role.label,
-      amount: totalTarget,
-      at: DateTime.now(),
-    );
-    await _targets.doc(id).set({
-      'branchId': branch.id,
-      'branchName': branch.name,
-      'year': year,
-      'month': month,
-      'totalTarget': totalTarget,
-      'events': FieldValue.arrayUnion([ev.toMap()]),
-      'updatedById': actor.uid,
-      'updatedByName': actor.name,
-      'updatedAt': FieldValue.serverTimestamp(),
-    }, SetOptions(merge: true));
-  });
+  }) =>
+      guard(() async {
+        final id = SupabaseTables.targetId(branch.id, year, month);
+        final existing = await _sb
+            .from(SupabaseTables.targets)
+            .select()
+            .eq('id', id)
+            .maybeSingle();
+        final current = existing == null ? null : BranchTarget.fromRow(existing);
+        final now = DateTime.now();
+
+        final events = [
+          ...?current?.events.map((e) => e.toMap()),
+          TargetEvent(
+            action: 'branch_target',
+            summary: 'Set branch target to ${totalTarget.toStringAsFixed(0)} EGP',
+            actorId: actor.uid,
+            actorName: actor.name,
+            actorRole: actor.role.label,
+            at: now,
+            amount: totalTarget,
+          ).toMap(),
+        ];
+
+        await _sb.from(SupabaseTables.targets).upsert({
+          'id': id,
+          'branch_id': branch.id,
+          'branch_name': branch.name,
+          'year': year,
+          'month': month,
+          'total_target': totalTarget,
+          if (current != null) 'trainer_targets': current.trainerTargets,
+          if (current != null) 'trainer_achieved': current.trainerAchieved,
+          if (current != null) 'trainer_names': current.trainerNames,
+          if (current?.distributionStatus != null)
+            'distribution_status': current!.distributionStatus,
+          if (current != null && current.pendingTrainerTargets.isNotEmpty)
+            'pending_trainer_targets': current.pendingTrainerTargets,
+          if (current?.pendingById != null) 'pending_by_id': current!.pendingById,
+          if (current?.pendingByName != null)
+            'pending_by_name': current!.pendingByName,
+          if (current?.pendingAt != null)
+            'pending_at': SbX.iso(current!.pendingAt),
+          if (current?.distributionNote != null)
+            'distribution_note': current!.distributionNote,
+          'events': events,
+          'updated_by_id': actor.uid,
+          'updated_by_name': actor.name,
+          'updated_at': SbX.iso(now),
+        });
+      });
 
   @override
   Future<Result<void>> distributeTrainerTargets({
@@ -93,77 +136,73 @@ class TargetsRepositoryImpl implements TargetsRepository {
     required Map<String, double> trainerTargets,
     required Map<String, String> trainerNames,
     required AppUser actor,
-  }) => guard(() async {
-    if (actor.role.isAssistant && !actor.permissions.distributeTargets) {
-      throw Exception('Your manager has not granted you target distribution permission.');
-    }
-    final isAssistantProposal = actor.role.isAssistant;
-    final id = FirestorePaths.targetId(branchId, year, month);
-    final ref = _targets.doc(id);
-    await _db.runTransaction((tx) async {
-      final snap = await tx.get(ref);
-      final current = snap.exists ? BranchTarget.fromDoc(snap) : null;
-      final sum = trainerTargets.values.fold(0.0, (a, b) => a + b);
-      if (current != null && current.totalTarget > 0 && sum > current.totalTarget + 0.01) {
-        throw Exception(
-          'Distributed total (${sum.toStringAsFixed(0)}) exceeds branch target '
-          '(${current.totalTarget.toStringAsFixed(0)}).',
-        );
-      }
+  }) =>
+      guard(() async {
+        final id = SupabaseTables.targetId(branchId, year, month);
+        final existing = await _sb
+            .from(SupabaseTables.targets)
+            .select()
+            .eq('id', id)
+            .maybeSingle();
+        final current = existing == null ? null : BranchTarget.fromRow(existing);
+        final now = DateTime.now();
 
-      final activeCount = trainerTargets.values.where((v) => v > 0).length;
-      final ev = TargetEvent(
-        action: isAssistantProposal ? 'proposed_distribution' : 'distributed',
-        summary: isAssistantProposal
-            ? '${actor.name} proposed ${sum.toStringAsFixed(0)} EGP across $activeCount staff (awaiting manager confirmation)'
-            : '${actor.name} distributed ${sum.toStringAsFixed(0)} EGP across $activeCount staff',
-        actorId: actor.uid,
-        actorName: actor.name,
-        actorRole: actor.role.label,
-        amount: sum,
-        at: DateTime.now(),
-      );
+        final sum = trainerTargets.values.fold(0.0, (a, b) => a + b);
+        final isAssistant = actor.role.isAssistant;
+        final mergedNames = <String, String>{
+          ...?current?.trainerNames,
+          ...trainerNames,
+        };
 
-      if (isAssistantProposal) {
-        tx.set(ref, {
-          'branchId': branchId,
-          'branchName': branchName,
+        final event = TargetEvent(
+          action: isAssistant ? 'proposed_distribution' : 'distributed',
+          summary: isAssistant
+              ? 'Proposed target distribution (${sum.toStringAsFixed(0)} EGP across ${trainerTargets.length} crew)'
+              : 'Distributed ${sum.toStringAsFixed(0)} EGP across ${trainerTargets.length} crew',
+          actorId: actor.uid,
+          actorName: actor.name,
+          actorRole: actor.role.label,
+          at: now,
+          amount: sum,
+        ).toMap();
+
+        final events = [
+          ...?current?.events.map((e) => e.toMap()),
+          event,
+        ];
+
+        await _sb.from(SupabaseTables.targets).upsert({
+          'id': id,
+          'branch_id': branchId,
+          'branch_name': branchName,
           'year': year,
           'month': month,
-          'trainerNames': trainerNames,
-          'pendingTrainerTargets': trainerTargets,
-          'pendingById': actor.uid,
-          'pendingByName': actor.name,
-          'pendingAt': FieldValue.serverTimestamp(),
-          'distributionStatus': 'pending_manager',
-          'distributionNote': FieldValue.delete(),
-          'events': FieldValue.arrayUnion([ev.toMap()]),
-          'updatedById': actor.uid,
-          'updatedByName': actor.name,
-          'updatedAt': FieldValue.serverTimestamp(),
-        }, SetOptions(merge: true));
-      } else {
-        tx.set(ref, {
-          'branchId': branchId,
-          'branchName': branchName,
-          'year': year,
-          'month': month,
-          'trainerTargets': trainerTargets,
-          'trainerNames': trainerNames,
-          'distributionStatus': 'approved',
-          'pendingTrainerTargets': <String, double>{},
-          'pendingById': FieldValue.delete(),
-          'pendingByName': FieldValue.delete(),
-          'pendingAt': FieldValue.delete(),
-          'distributionNote': FieldValue.delete(),
-          'events': FieldValue.arrayUnion([ev.toMap()]),
-          'updatedById': actor.uid,
-          'updatedByName': actor.name,
-          'updatedAt': FieldValue.serverTimestamp(),
-        }, SetOptions(merge: true));
-      }
-    });
-  });
+          if (current != null) 'total_target': current.totalTarget,
+          if (current != null) 'trainer_achieved': current.trainerAchieved,
+          'trainer_names': mergedNames,
+          if (isAssistant) ...{
+            'trainer_targets': current?.trainerTargets ?? const {},
+            'distribution_status': 'pending_manager',
+            'pending_trainer_targets': trainerTargets,
+            'pending_by_id': actor.uid,
+            'pending_by_name': actor.name,
+            'pending_at': SbX.iso(now),
+            'distribution_note': null,
+          } else ...{
+            'trainer_targets': trainerTargets,
+            'distribution_status': 'approved',
+            'pending_trainer_targets': const <String, double>{},
+            'pending_by_id': null,
+            'pending_by_name': null,
+            'pending_at': null,
+            'distribution_note': null,
+          },
+          'events': events,
+          'updated_by_id': actor.uid,
+          'updated_by_name': actor.name,
+          'updated_at': SbX.iso(now),
+        });
+      });
 
   @override
   Future<Result<void>> confirmPendingDistribution({
@@ -171,47 +210,42 @@ class TargetsRepositoryImpl implements TargetsRepository {
     required AppUser manager,
     required bool approve,
     String? note,
-  }) => guard(() async {
-    if (!manager.role.isManager && !manager.role.isDirector) {
-      throw Exception('Only the Fitness Manager or Director can confirm target distribution.');
-    }
-    if (!target.hasPendingDistribution) {
-      throw Exception('No pending distribution to review.');
-    }
-    final ref = _targets.doc(target.id);
-    final sum = target.pendingDistributedTotal;
-    final cleanNote = note?.trim();
-    final ev = TargetEvent(
-      action: approve ? 'confirmed_distribution' : 'declined_distribution',
-      summary: approve
-          ? '${manager.name} confirmed distribution by ${target.pendingByName ?? 'Assistant'} (${sum.toStringAsFixed(0)} EGP)'
-          : '${manager.name} declined distribution by ${target.pendingByName ?? 'Assistant'}'
-                '${cleanNote != null && cleanNote.isNotEmpty ? ' · $cleanNote' : ''}',
-      actorId: manager.uid,
-      actorName: manager.name,
-      actorRole: manager.role.label,
-      subjectId: target.pendingById,
-      amount: sum,
-      at: DateTime.now(),
-    );
+  }) =>
+      guard(() async {
+        final now = DateTime.now();
+        final trimmed = note?.trim();
+        final event = TargetEvent(
+          action: approve ? 'confirmed_distribution' : 'rejected_distribution',
+          summary: approve
+              ? 'Confirmed target distribution by ${target.pendingByName ?? 'Assistant'}'
+              : 'Declined target distribution${trimmed != null && trimmed.isNotEmpty ? ': $trimmed' : ''}',
+          actorId: manager.uid,
+          actorName: manager.name,
+          actorRole: manager.role.label,
+          at: now,
+          amount: target.pendingDistributedTotal,
+        ).toMap();
 
-    await ref.update({
-      if (approve) 'trainerTargets': target.pendingTrainerTargets,
-      'distributionStatus': approve ? 'approved' : 'rejected',
-      'pendingTrainerTargets': <String, double>{},
-      'pendingById': FieldValue.delete(),
-      'pendingByName': FieldValue.delete(),
-      'pendingAt': FieldValue.delete(),
-      if (cleanNote != null && cleanNote.isNotEmpty)
-        'distributionNote': cleanNote
-      else
-        'distributionNote': FieldValue.delete(),
-      'events': FieldValue.arrayUnion([ev.toMap()]),
-      'updatedById': manager.uid,
-      'updatedByName': manager.name,
-      'updatedAt': FieldValue.serverTimestamp(),
-    });
-  });
+        final events = [
+          ...target.events.map((e) => e.toMap()),
+          event,
+        ];
+
+        await _sb.from(SupabaseTables.targets).update({
+          if (approve) 'trainer_targets': target.pendingTrainerTargets,
+          'distribution_status': approve ? 'approved' : 'rejected',
+          'pending_trainer_targets': const <String, double>{},
+          'pending_by_id': null,
+          'pending_by_name': null,
+          'pending_at': null,
+          'distribution_note':
+              (trimmed == null || trimmed.isEmpty) ? null : trimmed,
+          'events': events,
+          'updated_by_id': manager.uid,
+          'updated_by_name': manager.name,
+          'updated_at': SbX.iso(now),
+        }).eq('id', target.id);
+      });
 
   @override
   Future<void> recordRevenue({
@@ -221,43 +255,30 @@ class TargetsRepositoryImpl implements TargetsRepository {
     required double amount,
     String? detail,
   }) async {
-    if (amount <= 0 || branchId.isEmpty || trainerId.isEmpty) return;
-    final now = DateTime.now();
-    final id = FirestorePaths.targetId(branchId, now.year, now.month);
-    final ref = _targets.doc(id);
-    String branchName = 'Branch';
-    final bSnap = await _db.collection(FirestorePaths.branches).doc(branchId).get();
-    if (bSnap.exists) {
-      branchName = (bSnap.data()?['name'] as String?) ?? branchName;
+    if (amount <= 0) return;
+    try {
+      await _sb.rpc(
+        'record_target_revenue',
+        params: {
+          'p_branch_id': branchId,
+          'p_trainer_id': trainerId,
+          'p_trainer_name': trainerName,
+          'p_amount': amount,
+          'p_detail': ?detail,
+        },
+      );
+    } catch (_) {
+      // Non-fatal telemetry failure; never block primary workflows.
     }
-    final ev = TargetEvent(
-      action: 'revenue',
-      summary: detail ?? '$trainerName collected +${amount.toStringAsFixed(0)} EGP',
-      actorId: trainerId,
-      actorName: trainerName,
-      actorRole: 'Coach',
-      subjectId: trainerId,
-      amount: amount,
-      at: now,
-    );
-    await ref.set({
-      'branchId': branchId,
-      'branchName': branchName,
-      'year': now.year,
-      'month': now.month,
-      'trainerNames': {trainerId: trainerName},
-      'trainerAchieved': {trainerId: FieldValue.increment(amount)},
-      'events': FieldValue.arrayUnion([ev.toMap()]),
-      'updatedAt': FieldValue.serverTimestamp(),
-    }, SetOptions(merge: true));
   }
 
   @override
-  Stream<List<TrainerComment>> watchTrainerComments(String trainerId) => _comments
-      .where('trainerId', isEqualTo: trainerId)
-      .snapshots()
-      .map((s) {
-        final list = s.docs.map(TrainerComment.fromDoc).toList();
+  Stream<List<TrainerComment>> watchTrainerComments(String trainerId) => _sb
+      .from(SupabaseTables.trainerComments)
+      .stream(primaryKey: ['id'])
+      .eq('trainer_id', trainerId)
+      .map((rows) {
+        final list = rows.map(TrainerComment.fromRow).toList();
         list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
         return list;
       });
@@ -267,33 +288,26 @@ class TargetsRepositoryImpl implements TargetsRepository {
     required AppUser trainer,
     required AppUser author,
     required String text,
-  }) => guard(() async {
-    if (text.trim().isEmpty) throw Exception('Comment cannot be empty.');
-    await _comments.add(
-      TrainerComment(
-        id: '',
-        branchId: trainer.branchId ?? author.branchId ?? '',
-        trainerId: trainer.uid,
-        authorId: author.uid,
-        authorName: author.name,
-        authorRole: author.role.label,
-        text: text.trim(),
-        createdAt: DateTime.now(),
-      ).toMap(),
-    );
-  });
+  }) =>
+      guard(() async {
+        await _sb.from(SupabaseTables.trainerComments).insert({
+          'branch_id': trainer.branchId ?? author.branchId ?? '',
+          'trainer_id': trainer.uid,
+          'author_id': author.uid,
+          'author_name': author.name,
+          'author_role': author.role.label,
+          'text': text.trim(),
+          'read': false,
+          'created_at': SbX.iso(DateTime.now()),
+        });
+      });
 
   @override
   Future<void> markCommentsRead(String trainerId) async {
-    final unread = await _comments
-        .where('trainerId', isEqualTo: trainerId)
-        .where('read', isEqualTo: false)
-        .get();
-    if (unread.docs.isEmpty) return;
-    final batch = _db.batch();
-    for (final d in unread.docs) {
-      batch.update(d.reference, {'read': true});
-    }
-    await batch.commit();
+    await _sb
+        .from(SupabaseTables.trainerComments)
+        .update({'read': true})
+        .eq('trainer_id', trainerId)
+        .eq('read', false);
   }
 }

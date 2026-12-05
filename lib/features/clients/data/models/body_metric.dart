@@ -1,14 +1,13 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:equatable/equatable.dart';
 
-import '../../../../core/firebase/firestore_x.dart';
+import '../../../../core/supabase/supabase_x.dart';
 
-/// One dated body-composition / InBody entry at
-/// `clients/{clientId}/metrics/{id}`.
+/// One dated body-composition / InBody entry in `public.client_metrics`.
 class BodyMetric extends Equatable {
   const BodyMetric({
     required this.id,
     required this.date,
+    this.clientId = '',
     this.weightKg,
     this.heightCm,
     this.bmi,
@@ -29,6 +28,7 @@ class BodyMetric extends Equatable {
   });
 
   final String id;
+  final String clientId;
   final DateTime date;
   final double? weightKg;
   final double? heightCm;
@@ -61,71 +61,72 @@ class BodyMetric extends Equatable {
   final String? enteredByName;
   final String? enteredByRole;
 
-  factory BodyMetric.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
-    final m = doc.data() ?? const {};
-    return BodyMetric(
-      id: doc.id,
-      date: FsX.date(m['date']) ?? DateTime.now(),
-      weightKg: FsX.dbl(m['weightKg']),
-      heightCm: FsX.dbl(m['heightCm']),
-      bmi: FsX.dbl(m['bmi']),
-      bodyFatPct: FsX.dbl(m['bodyFatPct']),
-      bodyFatKg: FsX.dbl(m['bodyFatKg']),
-      muscleMassKg: FsX.dbl(m['muscleMassKg']),
-      bodyWaterKg: FsX.dbl(m['bodyWaterKg']),
-      proteinKg: FsX.dbl(m['proteinKg']),
-      mineralKg: FsX.dbl(m['mineralKg']),
-      visceralFat: FsX.dbl(m['visceralFat']),
-      bmr: FsX.dbl(m['bmr']),
-      waistHipRatio: FsX.dbl(m['waistHipRatio']),
-      inbodyScore: FsX.dbl(m['inbodyScore']),
-      notes: FsX.strOrNull(m['notes']),
-      enteredBy: FsX.strOrNull(m['enteredBy']),
-      enteredByName: FsX.strOrNull(m['enteredByName']),
-      enteredByRole: FsX.strOrNull(m['enteredByRole']),
-    );
-  }
+  factory BodyMetric.fromRow(Map<String, dynamic> m) => BodyMetric(
+        id: SbX.str(m, 'id'),
+        clientId: SbX.str(m, 'clientId', 'client_id'),
+        date: SbX.ts(SbX.pick(m, 'date')) ?? DateTime.now(),
+        weightKg: SbX.optDbl(m, 'weightKg', 'weight_kg'),
+        heightCm: SbX.optDbl(m, 'heightCm', 'height_cm'),
+        bmi: SbX.optDbl(m, 'bmi'),
+        bodyFatPct: SbX.optDbl(m, 'bodyFatPct', 'body_fat_pct'),
+        bodyFatKg: SbX.optDbl(m, 'bodyFatKg', 'body_fat_kg'),
+        muscleMassKg: SbX.optDbl(m, 'muscleMassKg', 'muscle_mass_kg'),
+        bodyWaterKg: SbX.optDbl(m, 'bodyWaterKg', 'body_water_kg'),
+        proteinKg: SbX.optDbl(m, 'proteinKg', 'protein_kg'),
+        mineralKg: SbX.optDbl(m, 'mineralKg', 'mineral_kg'),
+        visceralFat: SbX.optDbl(m, 'visceralFat', 'visceral_fat'),
+        bmr: SbX.optDbl(m, 'bmr'),
+        waistHipRatio: SbX.optDbl(m, 'waistHipRatio', 'waist_hip_ratio'),
+        inbodyScore: SbX.optDbl(m, 'inbodyScore', 'inbody_score'),
+        notes: SbX.optStr(m, 'notes'),
+        enteredBy: SbX.optStr(m, 'enteredBy', 'entered_by'),
+        enteredByName: SbX.optStr(m, 'enteredByName', 'entered_by_name'),
+        enteredByRole: SbX.optStr(m, 'enteredByRole', 'entered_by_role'),
+      );
 
-  Map<String, dynamic> toMap() => {
-    'date': Timestamp.fromDate(date),
-    'weightKg': weightKg,
-    'heightCm': heightCm,
-    'bmi': bmi,
-    'bodyFatPct': bodyFatPct,
-    'bodyFatKg': bodyFatKg,
-    'muscleMassKg': muscleMassKg,
-    'bodyWaterKg': bodyWaterKg,
-    'proteinKg': proteinKg,
-    'mineralKg': mineralKg,
-    'visceralFat': visceralFat,
-    'bmr': bmr,
-    'waistHipRatio': waistHipRatio,
-    'inbodyScore': inbodyScore,
-    'notes': notes,
-    'enteredBy': enteredBy,
-    'enteredByName': enteredByName,
-    'enteredByRole': enteredByRole,
-  };
+  Map<String, dynamic> toRow({String? overrideClientId}) => SbX.compact({
+        if ((overrideClientId ?? clientId).isNotEmpty)
+          'client_id': overrideClientId ?? clientId,
+        'date': SbX.iso(date),
+        'weight_kg': weightKg,
+        'height_cm': heightCm,
+        'bmi': bmi,
+        'body_fat_pct': bodyFatPct,
+        'body_fat_kg': bodyFatKg,
+        'muscle_mass_kg': muscleMassKg,
+        'body_water_kg': bodyWaterKg,
+        'protein_kg': proteinKg,
+        'mineral_kg': mineralKg,
+        'visceral_fat': visceralFat,
+        'bmr': bmr,
+        'waist_hip_ratio': waistHipRatio,
+        'inbody_score': inbodyScore,
+        'notes': notes,
+        'entered_by': enteredBy,
+        'entered_by_name': enteredByName,
+        'entered_by_role': enteredByRole,
+      });
 
   @override
   List<Object?> get props => [
-    id,
-    date,
-    weightKg,
-    heightCm,
-    bmi,
-    bodyFatPct,
-    bodyFatKg,
-    muscleMassKg,
-    bodyWaterKg,
-    proteinKg,
-    mineralKg,
-    visceralFat,
-    bmr,
-    waistHipRatio,
-    inbodyScore,
-    notes,
-  ];
+        id,
+        clientId,
+        date,
+        weightKg,
+        heightCm,
+        bmi,
+        bodyFatPct,
+        bodyFatKg,
+        muscleMassKg,
+        bodyWaterKg,
+        proteinKg,
+        mineralKg,
+        visceralFat,
+        bmr,
+        waistHipRatio,
+        inbodyScore,
+        notes,
+      ];
 }
 
 /// Describes a chartable metric field.
@@ -146,13 +147,13 @@ enum MetricField {
   final bool higherIsBetter;
 
   double? read(BodyMetric m) => switch (this) {
-    MetricField.weight => m.weightKg,
-    MetricField.bmi => m.bmi,
-    MetricField.bodyFat => m.bodyFatPct,
-    MetricField.muscle => m.muscleMassKg,
-    MetricField.water => m.bodyWaterKg,
-    MetricField.visceral => m.visceralFat,
-    MetricField.bmr => m.bmr,
-    MetricField.score => m.inbodyScore,
-  };
+        MetricField.weight => m.weightKg,
+        MetricField.bmi => m.bmi,
+        MetricField.bodyFat => m.bodyFatPct,
+        MetricField.muscle => m.muscleMassKg,
+        MetricField.water => m.bodyWaterKg,
+        MetricField.visceral => m.visceralFat,
+        MetricField.bmr => m.bmr,
+        MetricField.score => m.inbodyScore,
+      };
 }

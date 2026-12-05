@@ -1,7 +1,6 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:equatable/equatable.dart';
 
-import '../../../../core/firebase/firestore_x.dart';
+import '../../../../core/supabase/supabase_x.dart';
 import '../../../../core/utils/date_x.dart';
 import 'user_role.dart';
 
@@ -61,13 +60,12 @@ class WorkSchedule extends Equatable {
   List<int> get hours => [for (var h = startHour; h < endHour; h++) h];
 
   factory WorkSchedule.fromMap(Map<String, dynamic> m) {
-    final start = FsX.integer(m['startHour']) ?? 6;
-    final end = FsX.integer(m['endHour']) ?? 15;
-    final shift = m['shiftType'] != null
-        ? ShiftType.fromKey(m['shiftType'] as String?)
-        : ShiftType.infer(start, end);
+    final start = SbX.optInt(m, 'startHour', 'start_hour') ?? 6;
+    final end = SbX.optInt(m, 'endHour', 'end_hour') ?? 15;
+    final shiftRaw = SbX.optStr(m, 'shiftType', 'shift_type');
+    final shift = shiftRaw != null ? ShiftType.fromKey(shiftRaw) : ShiftType.infer(start, end);
     return WorkSchedule(
-      days: m['days'] == null ? const [1, 2, 3, 4, 6, 7] : FsX.intList(m['days']),
+      days: m['days'] == null ? const [1, 2, 3, 4, 6, 7] : SbX.intList(m, 'days'),
       shiftType: shift,
       startHour: start,
       endHour: end,
@@ -75,13 +73,18 @@ class WorkSchedule extends Equatable {
   }
 
   Map<String, dynamic> toMap() => {
-    'days': days,
-    'shiftType': shiftType.key,
-    'startHour': startHour,
-    'endHour': endHour,
-  };
+        'days': days,
+        'shiftType': shiftType.key,
+        'startHour': startHour,
+        'endHour': endHour,
+      };
 
-  WorkSchedule copyWith({List<int>? days, ShiftType? shiftType, int? startHour, int? endHour}) =>
+  WorkSchedule copyWith({
+    List<int>? days,
+    ShiftType? shiftType,
+    int? startHour,
+    int? endHour,
+  }) =>
       WorkSchedule(
         days: days ?? this.days,
         shiftType: shiftType ?? this.shiftType,
@@ -132,22 +135,24 @@ class AssistantPermissions extends Equatable {
   }
 
   factory AssistantPermissions.fromMap(Map<String, dynamic> m) => AssistantPermissions(
-    finalApproveOffDay: FsX.boolean(m['finalApproveOffDay']),
-    delegateBreakApprover: FsX.boolean(m['delegateBreakApprover']),
-    approveMemberTransfer: FsX.boolean(m['approveMemberTransfer']),
-    distributeTargets: FsX.boolean(m['distributeTargets']),
-    transferAuthFrom: FsX.strOrNull(m['transferAuthFrom']),
-    transferAuthTo: FsX.strOrNull(m['transferAuthTo']),
-  );
+        finalApproveOffDay: SbX.boolVal(m, 'finalApproveOffDay', 'final_approve_off_day'),
+        delegateBreakApprover:
+            SbX.boolVal(m, 'delegateBreakApprover', 'delegate_break_approver'),
+        approveMemberTransfer:
+            SbX.boolVal(m, 'approveMemberTransfer', 'approve_member_transfer'),
+        distributeTargets: SbX.boolVal(m, 'distributeTargets', 'distribute_targets'),
+        transferAuthFrom: SbX.optStr(m, 'transferAuthFrom', 'transfer_auth_from'),
+        transferAuthTo: SbX.optStr(m, 'transferAuthTo', 'transfer_auth_to'),
+      );
 
-  Map<String, dynamic> toMap() => FsX.compact({
-    'finalApproveOffDay': finalApproveOffDay,
-    'delegateBreakApprover': delegateBreakApprover,
-    'approveMemberTransfer': approveMemberTransfer,
-    'distributeTargets': distributeTargets,
-    'transferAuthFrom': transferAuthFrom,
-    'transferAuthTo': transferAuthTo,
-  });
+  Map<String, dynamic> toMap() => SbX.compact({
+        'finalApproveOffDay': finalApproveOffDay,
+        'delegateBreakApprover': delegateBreakApprover,
+        'approveMemberTransfer': approveMemberTransfer,
+        'distributeTargets': distributeTargets,
+        'transferAuthFrom': transferAuthFrom,
+        'transferAuthTo': transferAuthTo,
+      });
 
   AssistantPermissions copyWith({
     bool? finalApproveOffDay,
@@ -157,27 +162,30 @@ class AssistantPermissions extends Equatable {
     String? transferAuthFrom,
     String? transferAuthTo,
     bool clearTransferDates = false,
-  }) => AssistantPermissions(
-    finalApproveOffDay: finalApproveOffDay ?? this.finalApproveOffDay,
-    delegateBreakApprover: delegateBreakApprover ?? this.delegateBreakApprover,
-    approveMemberTransfer: approveMemberTransfer ?? this.approveMemberTransfer,
-    distributeTargets: distributeTargets ?? this.distributeTargets,
-    transferAuthFrom: clearTransferDates ? null : (transferAuthFrom ?? this.transferAuthFrom),
-    transferAuthTo: clearTransferDates ? null : (transferAuthTo ?? this.transferAuthTo),
-  );
+  }) =>
+      AssistantPermissions(
+        finalApproveOffDay: finalApproveOffDay ?? this.finalApproveOffDay,
+        delegateBreakApprover: delegateBreakApprover ?? this.delegateBreakApprover,
+        approveMemberTransfer: approveMemberTransfer ?? this.approveMemberTransfer,
+        distributeTargets: distributeTargets ?? this.distributeTargets,
+        transferAuthFrom:
+            clearTransferDates ? null : (transferAuthFrom ?? this.transferAuthFrom),
+        transferAuthTo:
+            clearTransferDates ? null : (transferAuthTo ?? this.transferAuthTo),
+      );
 
   @override
   List<Object?> get props => [
-    finalApproveOffDay,
-    delegateBreakApprover,
-    approveMemberTransfer,
-    distributeTargets,
-    transferAuthFrom,
-    transferAuthTo,
-  ];
+        finalApproveOffDay,
+        delegateBreakApprover,
+        approveMemberTransfer,
+        distributeTargets,
+        transferAuthFrom,
+        transferAuthTo,
+      ];
 }
 
-/// Profile document stored at `users/{uid}` for every account.
+/// Profile row stored in `public.users` for every account.
 class AppUser extends Equatable {
   const AppUser({
     required this.uid,
@@ -253,54 +261,61 @@ class AppUser extends Equatable {
     return parts.take(2).map((p) => p[0].toUpperCase()).join();
   }
 
-  factory AppUser.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) =>
-      AppUser.fromMap(doc.id, doc.data() ?? const {});
+  factory AppUser.fromRow(Map<String, dynamic> row) =>
+      AppUser.fromMap(SbX.str(row, 'id', 'uid'), row);
 
   factory AppUser.fromMap(String uid, Map<String, dynamic> m) => AppUser(
-    uid: uid,
-    role: UserRole.fromKey(m['role'] as String?),
-    name: FsX.str(m['name'], 'Unknown'),
-    email: FsX.strOrNull(m['email']),
-    phone: FsX.strOrNull(m['phone']),
-    gender: Gender.fromKey(m['gender'] as String?),
-    branchId: FsX.strOrNull(m['branchId']),
-    managerId: FsX.strOrNull(m['managerId']),
-    clientId: FsX.strOrNull(m['clientId']),
-    trainerId: FsX.strOrNull(m['trainerId']),
-    active: FsX.boolean(m['active'], true),
-    schedule: WorkSchedule.fromMap(FsX.map(m['schedule'])),
-    coverTrainerIds: FsX.strList(m['coverTrainerIds']),
-    offDates: FsX.strList(m['offDates']),
-    breakSplits: FsX.integer(m['breakSplits']) ?? 3,
-    breakMinutesPerDay: FsX.integer(m['breakMinutesPerDay']) ?? 60,
-    discount15Unlocked: FsX.boolean(m['discount15Unlocked']),
-    permissions: AssistantPermissions.fromMap(FsX.map(m['permissions'])),
-    createdAt: FsX.date(m['createdAt']),
-  );
+        uid: uid,
+        role: UserRole.fromKey(SbX.optStr(m, 'role')),
+        name: SbX.str(m, 'name', null, 'Unknown'),
+        email: SbX.optStr(m, 'email'),
+        phone: SbX.optStr(m, 'phone'),
+        gender: Gender.fromKey(SbX.optStr(m, 'gender')),
+        branchId: SbX.optStr(m, 'branchId', 'branch_id'),
+        managerId: SbX.optStr(m, 'managerId', 'manager_id'),
+        clientId: SbX.optStr(m, 'clientId', 'client_id'),
+        trainerId: SbX.optStr(m, 'trainerId', 'trainer_id'),
+        active: SbX.boolVal(m, 'active', null, true),
+        schedule: WorkSchedule.fromMap(SbX.jsonMap(m, 'schedule')),
+        coverTrainerIds: SbX.strList(m, 'coverTrainerIds', 'cover_trainer_ids'),
+        offDates: SbX.strList(m, 'offDates', 'off_dates'),
+        breakSplits: SbX.intVal(m, 'breakSplits', 'break_splits', 3),
+        breakMinutesPerDay:
+            SbX.intVal(m, 'breakMinutesPerDay', 'break_minutes_per_day', 60),
+        discount15Unlocked: SbX.boolVal(
+          m,
+          'discount15Unlocked',
+          'discount15_unlocked',
+        ),
+        permissions: AssistantPermissions.fromMap(SbX.jsonMap(m, 'permissions')),
+        createdAt: SbX.ts(SbX.pick(m, 'createdAt', 'created_at')),
+      );
 
-  Map<String, dynamic> toMap() => {
-    'role': role.key,
-    'name': name,
-    'email': email,
-    'phone': phone,
-    'gender': gender.key,
-    'branchId': branchId,
-    'managerId': managerId,
-    'clientId': clientId,
-    'trainerId': trainerId,
-    'active': active,
-    if (role.isCrew) 'schedule': schedule.toMap(),
-    if (role.isCrew) 'coverTrainerIds': coverTrainerIds,
-    if (role.isCrew) 'offDates': offDates,
-    if (role.isCrew) 'breakSplits': breakSplits,
-    if (role.isCrew) 'breakMinutesPerDay': breakMinutesPerDay,
-    if (role.isTrainer) 'discount15Unlocked': discount15Unlocked,
-    if (role.isAssistant) 'permissions': permissions.toMap(),
-    'createdAt': FsX.ts(createdAt) ?? FieldValue.serverTimestamp(),
-  };
+  Map<String, dynamic> toRow() => {
+        'id': uid,
+        'role': role.key,
+        'name': name,
+        'email': email,
+        'phone': phone,
+        'gender': gender.key,
+        'branch_id': branchId,
+        'manager_id': managerId,
+        'client_id': clientId,
+        'trainer_id': trainerId,
+        'active': active,
+        if (role.isCrew) 'schedule': schedule.toMap(),
+        if (role.isCrew) 'cover_trainer_ids': coverTrainerIds,
+        if (role.isCrew) 'off_dates': offDates,
+        if (role.isCrew) 'break_splits': breakSplits,
+        if (role.isCrew) 'break_minutes_per_day': breakMinutesPerDay,
+        if (role.isTrainer) 'discount15_unlocked': discount15Unlocked,
+        if (role.isAssistant) 'permissions': permissions.toMap(),
+        if (createdAt != null) 'created_at': SbX.iso(createdAt),
+      };
 
   /// Whether this crew member is off on [day] (weekly off day or off date).
-  bool isOffOn(DateTime day, String dayKey) => !schedule.worksOn(day) || offDates.contains(dayKey);
+  bool isOffOn(DateTime day, String dayKey) =>
+      !schedule.worksOn(day) || offDates.contains(dayKey);
 
   AppUser copyWith({
     String? name,
@@ -316,47 +331,48 @@ class AppUser extends Equatable {
     int? breakSplits,
     bool? discount15Unlocked,
     AssistantPermissions? permissions,
-  }) => AppUser(
-    uid: uid,
-    role: role,
-    name: name ?? this.name,
-    email: email,
-    phone: phone ?? this.phone,
-    gender: gender ?? this.gender,
-    branchId: branchId ?? this.branchId,
-    managerId: managerId ?? this.managerId,
-    clientId: clientId,
-    trainerId: trainerId ?? this.trainerId,
-    active: active ?? this.active,
-    schedule: schedule ?? this.schedule,
-    coverTrainerIds: coverTrainerIds ?? this.coverTrainerIds,
-    offDates: offDates ?? this.offDates,
-    breakSplits: breakSplits ?? this.breakSplits,
-    breakMinutesPerDay: breakMinutesPerDay,
-    discount15Unlocked: discount15Unlocked ?? this.discount15Unlocked,
-    permissions: permissions ?? this.permissions,
-    createdAt: createdAt,
-  );
+  }) =>
+      AppUser(
+        uid: uid,
+        role: role,
+        name: name ?? this.name,
+        email: email,
+        phone: phone ?? this.phone,
+        gender: gender ?? this.gender,
+        branchId: branchId ?? this.branchId,
+        managerId: managerId ?? this.managerId,
+        clientId: clientId,
+        trainerId: trainerId ?? this.trainerId,
+        active: active ?? this.active,
+        schedule: schedule ?? this.schedule,
+        coverTrainerIds: coverTrainerIds ?? this.coverTrainerIds,
+        offDates: offDates ?? this.offDates,
+        breakSplits: breakSplits ?? this.breakSplits,
+        breakMinutesPerDay: breakMinutesPerDay,
+        discount15Unlocked: discount15Unlocked ?? this.discount15Unlocked,
+        permissions: permissions ?? this.permissions,
+        createdAt: createdAt,
+      );
 
   @override
   List<Object?> get props => [
-    uid,
-    role,
-    name,
-    email,
-    phone,
-    gender,
-    branchId,
-    managerId,
-    clientId,
-    trainerId,
-    active,
-    schedule,
-    coverTrainerIds,
-    offDates,
-    breakSplits,
-    breakMinutesPerDay,
-    discount15Unlocked,
-    permissions,
-  ];
+        uid,
+        role,
+        name,
+        email,
+        phone,
+        gender,
+        branchId,
+        managerId,
+        clientId,
+        trainerId,
+        active,
+        schedule,
+        coverTrainerIds,
+        offDates,
+        breakSplits,
+        breakMinutesPerDay,
+        discount15Unlocked,
+        permissions,
+      ];
 }

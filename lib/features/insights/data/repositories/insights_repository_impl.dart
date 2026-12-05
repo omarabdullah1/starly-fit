@@ -1,6 +1,6 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
-import '../../../../core/firebase/firestore_paths.dart';
+import '../../../../core/supabase/supabase_tables.dart';
 import '../../../../core/utils/date_x.dart';
 import '../../../../core/utils/result.dart';
 import '../../../auth/data/models/app_user.dart';
@@ -17,7 +17,7 @@ import '../../../team/data/repositories/team_repository.dart';
 import '../models/insights.dart';
 import 'insights_repository.dart';
 
-/// Computes analytics client-side from Firestore data.
+/// Computes analytics client-side from Supabase data.
 ///
 /// Member score = fat% lost x4 + muscle kg gained x5 + sessions x0.5
 /// + check-ins x1. Trainer score = average member score + sessions
@@ -28,119 +28,121 @@ class InsightsRepositoryImpl implements InsightsRepository {
     required ClientsRepository clients,
     required BookingRepository booking,
     required BreaksRepository breaks,
-    FirebaseFirestore? firestore,
-  }) : _team = team,
-       _clients = clients,
-       _booking = booking,
-       _breaks = breaks,
-       _db = firestore ?? FirebaseFirestore.instance;
+    SupabaseClient? client,
+  })  : _team = team,
+        _clients = clients,
+        _booking = booking,
+        _breaks = breaks,
+        _sb = client ?? Supabase.instance.client;
 
   final TeamRepository _team;
   final ClientsRepository _clients;
   final BookingRepository _booking;
   final BreaksRepository _breaks;
-  final FirebaseFirestore _db;
+  final SupabaseClient _sb;
 
   @override
   Future<Result<BranchInsights>> load({String? branchId}) => guard(() async {
-    final today = DateX.today();
-    final weekStart = DateX.weekStart(today);
-    final weekEnd = weekStart.add(const Duration(days: 6));
-    final monthStart = DateTime(today.year, today.month);
+        final today = DateX.today();
+        final weekStart = DateX.weekStart(today);
+        final weekEnd = weekStart.add(const Duration(days: 6));
+        final monthStart = DateTime(today.year, today.month);
 
-    final results = await Future.wait([
-      _team.fetchCrew(branchId: branchId),
-      _clients.fetchClients(branchId: branchId),
-      _booking.fetchBranchRange(
-        branchId,
-        DateX.dayKey(monthStart.isBefore(weekStart) ? monthStart : weekStart),
-        DateX.dayKey(weekEnd),
-      ),
-      _breaks.fetchBranchRange(branchId, DateX.dayKey(today), DateX.dayKey(today)),
-      _pendingRequests(branchId),
-      branchId == null ? _team.fetchBranches() : Future.value(<Branch>[]),
-    ]);
-    final crew = results[0] as List<AppUser>;
-    final clients = results[1] as List<Client>;
-    final sessions = (results[2] as List<TrainingSession>).where((s) => s.isActive).toList();
-    final breaks = results[3] as List<BreakRecord>;
-    final pending = results[4] as List<AppRequest>;
-    final branches = results[5] as List<Branch>;
-
-    // Member progress (first vs latest metric).
-    final metricsByClient = <String, List<BodyMetric>>{};
-    await Future.wait(
-      clients.map((c) async {
-        metricsByClient[c.id] = await _clients.fetchMetrics(c.id);
-      }),
-    );
-
-    String? branchName;
-    if (branchId != null) {
-      final snap = await _db.collection(FirestorePaths.branches).doc(branchId).get();
-      branchName = snap.data()?['name'] as String?;
-    }
-
-    final overall = _compute(
-      branchId: branchId,
-      branchName: branchName ?? 'All Branches',
-      crew: crew,
-      clients: clients,
-      sessions: sessions,
-      breaks: breaks,
-      pending: pending,
-      metricsByClient: metricsByClient,
-      weekStart: weekStart,
-      monthStart: monthStart,
-    );
-
-    if (branchId != null) return overall;
-
-    final perBranch = branches
-        .map(
-          (b) => _compute(
-            branchId: b.id,
-            branchName: b.name,
-            crew: crew.where((u) => u.branchId == b.id).toList(),
-            clients: clients.where((c) => c.branchId == b.id).toList(),
-            sessions: sessions.where((s) => s.branchId == b.id).toList(),
-            breaks: breaks.where((x) => x.branchId == b.id).toList(),
-            pending: pending.where((r) => r.branchId == b.id).toList(),
-            metricsByClient: metricsByClient,
-            weekStart: weekStart,
-            monthStart: monthStart,
+        final results = await Future.wait([
+          _team.fetchCrew(branchId: branchId),
+          _clients.fetchClients(branchId: branchId),
+          _booking.fetchBranchRange(
+            branchId,
+            DateX.dayKey(monthStart.isBefore(weekStart) ? monthStart : weekStart),
+            DateX.dayKey(weekEnd),
           ),
-        )
-        .toList();
+          _breaks.fetchBranchRange(
+            branchId,
+            DateX.dayKey(today),
+            DateX.dayKey(today),
+          ),
+          _pendingRequests(branchId),
+          if (branchId == null) _team.fetchBranches() else Future.value(<Branch>[]),
+        ]);
 
-    return BranchInsights(
-      branchId: null,
-      branchName: overall.branchName,
-      trainers: overall.trainers,
-      assistants: overall.assistants,
-      members: overall.members,
-      oneToOneMembers: overall.oneToOneMembers,
-      groupMembers: overall.groupMembers,
-      sessionsThisWeek: overall.sessionsThisWeek,
-      completedThisMonth: overall.completedThisMonth,
-      bookedHoursThisWeek: overall.bookedHoursThisWeek,
-      breaksToday: overall.breaksToday,
-      breakMinutesToday: overall.breakMinutesToday,
-      pendingRequests: overall.pendingRequests,
-      avgFatDelta: overall.avgFatDelta,
-      avgMuscleDelta: overall.avgMuscleDelta,
-      trainerBoard: overall.trainerBoard,
-      memberBoard: overall.memberBoard,
-      weeklySessions: overall.weeklySessions,
-      branches: perBranch,
-    );
-  });
+        final crew = results[0] as List<AppUser>;
+        final clients = results[1] as List<Client>;
+        final sessions = results[2] as List<TrainingSession>;
+        final breaks = results[3] as List<BreakRecord>;
+        final pending = results[4] as List<AppRequest>;
+        final branches = results[5] as List<Branch>;
+
+        final metricLists = await Future.wait(
+          clients.map((c) => _clients.fetchMetrics(c.id)),
+        );
+        final metricsByClient = {
+          for (var i = 0; i < clients.length; i++)
+            clients[i].id: metricLists[i],
+        };
+
+        final overall = _compute(
+          branchId: branchId,
+          branchName: branchId == null ? 'All Branches' : 'Branch',
+          crew: crew,
+          clients: clients,
+          sessions: sessions,
+          breaks: breaks,
+          pending: pending,
+          metricsByClient: metricsByClient,
+          weekStart: weekStart,
+          monthStart: monthStart,
+        );
+
+        if (branchId != null) return overall;
+
+        final perBranch = branches
+            .map(
+              (b) => _compute(
+                branchId: b.id,
+                branchName: b.name,
+                crew: crew.where((u) => u.branchId == b.id).toList(),
+                clients: clients.where((c) => c.branchId == b.id).toList(),
+                sessions: sessions.where((s) => s.branchId == b.id).toList(),
+                breaks: breaks.where((x) => x.branchId == b.id).toList(),
+                pending: pending.where((r) => r.branchId == b.id).toList(),
+                metricsByClient: metricsByClient,
+                weekStart: weekStart,
+                monthStart: monthStart,
+              ),
+            )
+            .toList();
+
+        return BranchInsights(
+          branchId: null,
+          branchName: overall.branchName,
+          trainers: overall.trainers,
+          assistants: overall.assistants,
+          members: overall.members,
+          oneToOneMembers: overall.oneToOneMembers,
+          groupMembers: overall.groupMembers,
+          sessionsThisWeek: overall.sessionsThisWeek,
+          completedThisMonth: overall.completedThisMonth,
+          bookedHoursThisWeek: overall.bookedHoursThisWeek,
+          breaksToday: overall.breaksToday,
+          breakMinutesToday: overall.breakMinutesToday,
+          pendingRequests: overall.pendingRequests,
+          avgFatDelta: overall.avgFatDelta,
+          avgMuscleDelta: overall.avgMuscleDelta,
+          trainerBoard: overall.trainerBoard,
+          memberBoard: overall.memberBoard,
+          weeklySessions: overall.weeklySessions,
+          branches: perBranch,
+        );
+      });
 
   Future<List<AppRequest>> _pendingRequests(String? branchId) async {
-    Query<Map<String, dynamic>> q = _db.collection(FirestorePaths.requests);
-    if (branchId != null) q = q.where('branchId', isEqualTo: branchId);
-    final s = await q.get();
-    return s.docs.map(AppRequest.fromDoc).where((r) => r.status.isPending).toList();
+    var q = _sb.from(SupabaseTables.requests).select().like('status', 'pending%');
+    if (branchId != null) q = q.eq('branch_id', branchId);
+    final rows = await q;
+    return List<Map<String, dynamic>>.from(rows)
+        .map(AppRequest.fromRow)
+        .where((r) => r.status.isPending)
+        .toList();
   }
 
   BranchInsights _compute({
@@ -160,10 +162,18 @@ class InsightsRepositoryImpl implements InsightsRepository {
     final monthKey = DateX.dayKey(monthStart);
 
     final weekSessions = sessions
-        .where((s) => s.dayKey.compareTo(weekStartKey) >= 0 && s.dayKey.compareTo(weekEndKey) <= 0)
+        .where(
+          (s) =>
+              s.dayKey.compareTo(weekStartKey) >= 0 &&
+              s.dayKey.compareTo(weekEndKey) <= 0,
+        )
         .toList();
     final monthCompleted = sessions
-        .where((s) => s.dayKey.compareTo(monthKey) >= 0 && s.status == SessionStatus.completed)
+        .where(
+          (s) =>
+              s.dayKey.compareTo(monthKey) >= 0 &&
+              s.status == SessionStatus.completed,
+        )
         .toList();
 
     final weekly = List<int>.filled(7, 0);
@@ -213,7 +223,11 @@ class InsightsRepositoryImpl implements InsightsRepository {
     final trainers = crew.where((u) => u.role.isTrainer).toList();
     final trainerEntries = trainers.map((t) {
       final mine = memberEntries.where(
-        (e) => clients.any((c) => c.id == e.id && c.trainerId == t.uid),
+        (e) => clients.any(
+          (c) =>
+              c.id == e.id &&
+              (c.trainerId == t.uid || c.allTrainerIds.contains(t.uid)),
+        ),
       );
       final avg = mine.isEmpty
           ? 0.0
@@ -232,7 +246,8 @@ class InsightsRepositoryImpl implements InsightsRepository {
         sessions: delivered,
         members: mine.length,
       );
-    }).toList()..sort((a, b) => b.score.compareTo(a.score));
+    }).toList()
+      ..sort((a, b) => b.score.compareTo(a.score));
 
     return BranchInsights(
       branchId: branchId,
@@ -240,13 +255,20 @@ class InsightsRepositoryImpl implements InsightsRepository {
       trainers: trainers.length,
       assistants: crew.where((u) => u.role.isAssistant).length,
       members: clients.length,
-      oneToOneMembers: clients.where((c) => c.trainingType == TrainingType.oneToOne).length,
-      groupMembers: clients.where((c) => c.trainingType == TrainingType.group).length,
+      oneToOneMembers:
+          clients.where((c) => c.trainingType == TrainingType.oneToOne).length,
+      groupMembers:
+          clients.where((c) => c.trainingType == TrainingType.group).length,
       sessionsThisWeek: weekSessions.length,
-      bookedHoursThisWeek: weekSessions.fold(0, (acc, s) => acc + s.clientIds.length),
+      bookedHoursThisWeek:
+          weekSessions.fold(0, (acc, s) => acc + s.clientIds.length),
       completedThisMonth: monthCompleted.length,
       breaksToday: breaks
-          .where((b) => b.status == BreakStatus.completed || b.status == BreakStatus.active)
+          .where(
+            (b) =>
+                b.status == BreakStatus.completed ||
+                b.status == BreakStatus.active,
+          )
           .length,
       breakMinutesToday: breaks.fold(0, (acc, b) => acc + b.usedMinutes),
       pendingRequests: pending.length,

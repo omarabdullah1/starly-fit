@@ -1,9 +1,8 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:equatable/equatable.dart';
 
-import '../../../../core/firebase/firestore_x.dart';
+import '../../../../core/supabase/supabase_x.dart';
 
-/// Gym branch at `branches/{id}`.
+/// Gym branch stored in `public.branches`.
 class Branch extends Equatable {
   const Branch({
     required this.id,
@@ -19,23 +18,20 @@ class Branch extends Equatable {
   final String? managerId;
   final String? managerName;
 
-  factory Branch.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
-    final m = doc.data() ?? const {};
-    return Branch(
-      id: doc.id,
-      name: FsX.str(m['name'], 'Branch'),
-      address: FsX.strOrNull(m['address']),
-      managerId: FsX.strOrNull(m['managerId']),
-      managerName: FsX.strOrNull(m['managerName']),
-    );
-  }
+  factory Branch.fromRow(Map<String, dynamic> m) => Branch(
+        id: SbX.str(m, 'id'),
+        name: SbX.str(m, 'name', null, 'Branch'),
+        address: SbX.optStr(m, 'address'),
+        managerId: SbX.optStr(m, 'managerId', 'manager_id'),
+        managerName: SbX.optStr(m, 'managerName', 'manager_name'),
+      );
 
-  Map<String, dynamic> toMap() => {
-    'name': name,
-    'address': address,
-    'managerId': managerId,
-    'managerName': managerName,
-  };
+  Map<String, dynamic> toRow() => {
+        'name': name,
+        'address': address,
+        'manager_id': managerId,
+        'manager_name': managerName,
+      };
 
   @override
   List<Object?> get props => [id, name, address, managerId, managerName];

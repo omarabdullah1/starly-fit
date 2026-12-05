@@ -7,6 +7,7 @@ import '../../../../core/routing/app_routes.dart';
 import '../../../../core/session/session_store.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_typography.dart';
+import '../../../../core/utils/date_x.dart';
 import '../../../../core/widgets/hud_card.dart';
 import '../../../../core/widgets/hud_common.dart';
 import '../../../../core/widgets/hud_scaffold.dart';
@@ -137,7 +138,15 @@ class _TargetBoardScreenState extends State<TargetBoardScreen> {
                 stream: _teamRepo.watchBranchCrew(branchId),
                 builder: (context, crewSnap) {
                   final crew = crewSnap.data ?? const [];
-                  final trainers = crew.where((u) => u.role.isTrainer).toList();
+                  final staff =
+                      crew
+                          .where((u) => u.role.isTrainer || u.role.isAssistant)
+                          .toList()
+                        ..sort(
+                          (a, b) => a.role == b.role
+                              ? a.name.compareTo(b.name)
+                              : (a.role.isAssistant ? -1 : 1),
+                        );
                   return StreamBuilder<List<Client>>(
                     stream: _clientsRepo.watchBranchClients(branchId),
                     builder: (context, clientsSnap) {
@@ -148,15 +157,17 @@ class _TargetBoardScreenState extends State<TargetBoardScreen> {
                         year: _month.year,
                         month: _month.month,
                         target: target,
-                        trainers: trainers,
+                        trainers: staff,
                         clients: clients,
                         onSetBranchTarget: () =>
                             _openDirectorTargetDialog(Branch(id: branchId, name: branchName), target),
                         onDistribute: () => _openDistributeSheet(
                           Branch(id: branchId, name: branchName),
                           target,
-                          trainers,
+                          staff,
                         ),
+                        onConfirmDistribution: (approve) =>
+                            _confirmPendingDistribution(target!, approve: approve),
                         onCommentTrainer: (t) => _openCommentSheet(t),
                       );
                     },
@@ -218,15 +229,31 @@ class _TargetBoardScreenState extends State<TargetBoardScreen> {
     BranchTarget? current,
     List<AppUser> trainers,
   ) async {
-    if (trainers.isEmpty) {
-      showHudSnack(context, 'No trainers in this branch to assign targets.', error: true);
+    if (_viewer.role.isAssistant && !_viewer.permissions.distributeTargets) {
+      showHudSnack(
+        context,
+        'Ask your Fitness Manager for target distribution permission.',
+        error: true,
+      );
       return;
     }
+    if (trainers.isEmpty) {
+      showHudSnack(context, 'No trainers or assistants in this branch.', error: true);
+      return;
+    }
+    final isAssistantProposal = _viewer.role.isAssistant;
     final ctrls = {
       for (final t in trainers)
         t.uid: TextEditingController(
-          text: (current?.targetFor(t.uid) ?? 0) > 0
-              ? current!.targetFor(t.uid).toStringAsFixed(0)
+          text: ((isAssistantProposal && (current?.hasPendingDistribution ?? false)
+                      ? current!.pendingTargetFor(t.uid)
+                      : current?.targetFor(t.uid)) ??
+                  0) >
+              0
+              ? (isAssistantProposal && (current?.hasPendingDistribution ?? false)
+                      ? current!.pendingTargetFor(t.uid)
+                      : current!.targetFor(t.uid))
+                  .toStringAsFixed(0)
               : '',
         ),
     };
@@ -254,7 +281,18 @@ class _TargetBoardScreenState extends State<TargetBoardScreen> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('DISTRIBUTE TARGET', style: AppTypography.hudHeadline),
+                  Text(
+                    isAssistantProposal ? 'PROPOSE TARGET DISTRIBUTION' : 'DISTRIBUTE TARGET',
+                    style: AppTypography.hudHeadline,
+                  ),
+                  if (isAssistantProposal)
+                    Padding(
+                      padding: EdgeInsets.only(top: 4.h, bottom: 4.h),
+                      child: Text(
+                        'Your Fitness Manager will confirm before it goes live.',
+                        style: AppTypography.caption.copyWith(color: AppColors.warning),
+                      ),
+                    ),
                   Text(
                     branchGoal > 0
                         ? 'Branch Goal: ${branchGoal.toStringAsFixed(0)} EGP · Assigned: ${sum.toStringAsFixed(0)} EGP'
@@ -269,7 +307,23 @@ class _TargetBoardScreenState extends State<TargetBoardScreen> {
                       padding: EdgeInsets.only(bottom: 10.h),
                       child: Row(
                         children: [
-                          Expanded(child: Text(t.name, style: AppTypography.bodyMedium)),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(t.name, style: AppTypography.bodyMedium),
+                                Text(
+                                  t.role.label,
+                                  style: AppTypography.caption.copyWith(
+                                    fontSize: 10,
+                                    color: t.role.isAssistant
+                                        ? AppColors.info
+                                        : AppColors.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                           SizedBox(width: 12.w),
                           SizedBox(
                             width: 130.w,
@@ -288,7 +342,7 @@ class _TargetBoardScreenState extends State<TargetBoardScreen> {
                     ),
                   SizedBox(height: 12.h),
                   NeonButton(
-                    label: 'Save Distribution',
+                    label: isAssistantProposal ? 'Submit for Manager Confirmation' : 'Save Distribution',
                     icon: Icons.check_rounded,
                     onPressed: over
                         ? null
@@ -310,7 +364,12 @@ class _TargetBoardScreenState extends State<TargetBoardScreen> {
                             if (ctx.mounted) Navigator.pop(ctx);
                             if (mounted) {
                               r.when(
-                                success: (_) => showHudSnack(context, 'Targets distributed'),
+                                success: (_) => showHudSnack(
+                                  context,
+                                  isAssistantProposal
+                                      ? 'Distribution sent to Fitness Manager for confirmation'
+                                      : 'Targets distributed',
+                                ),
                                 failure: (e) => showHudSnack(context, e, error: true),
                               );
                             }
@@ -326,6 +385,61 @@ class _TargetBoardScreenState extends State<TargetBoardScreen> {
     for (final c in ctrls.values) {
       c.dispose();
     }
+  }
+
+  Future<void> _confirmPendingDistribution(
+    BranchTarget target, {
+    required bool approve,
+  }) async {
+    String? note;
+    if (!approve) {
+      final ctrl = TextEditingController();
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text('DECLINE DISTRIBUTION', style: AppTypography.hudTitle),
+          content: TextField(
+            controller: ctrl,
+            decoration: const InputDecoration(hintText: 'Reason / feedback (optional)'),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('CANCEL')),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              style: TextButton.styleFrom(foregroundColor: AppColors.danger),
+              child: const Text('DECLINE'),
+            ),
+          ],
+        ),
+      );
+      note = ctrl.text.trim();
+      ctrl.dispose();
+      if (ok != true) return;
+    } else {
+      final ok = await confirmHud(
+        context,
+        title: 'Confirm Target Distribution',
+        message:
+            'Apply target distribution of ${target.pendingDistributedTotal.toStringAsFixed(0)} EGP submitted by ${target.pendingByName ?? 'Assistant'}?',
+        confirm: 'Confirm',
+      );
+      if (!ok) return;
+    }
+
+    final r = await _targetsRepo.confirmPendingDistribution(
+      target: target,
+      manager: _viewer,
+      approve: approve,
+      note: note,
+    );
+    if (!mounted) return;
+    r.when(
+      success: (_) => showHudSnack(
+        context,
+        approve ? 'Target distribution confirmed!' : 'Distribution declined',
+      ),
+      failure: (e) => showHudSnack(context, e, error: true),
+    );
   }
 
   Future<void> _openCommentSheet(AppUser trainer) async {
@@ -375,6 +489,7 @@ class _BoardContent extends StatelessWidget {
     required this.clients,
     required this.onSetBranchTarget,
     required this.onDistribute,
+    required this.onConfirmDistribution,
     required this.onCommentTrainer,
   });
 
@@ -387,6 +502,7 @@ class _BoardContent extends StatelessWidget {
   final List<Client> clients;
   final VoidCallback onSetBranchTarget;
   final VoidCallback onDistribute;
+  final ValueChanged<bool> onConfirmDistribution;
   final ValueChanged<AppUser> onCommentTrainer;
 
   @override
@@ -396,10 +512,156 @@ class _BoardContent extends StatelessWidget {
     final achieved = target?.achievedTotal ?? 0;
     final remaining = target?.remainingBranchTarget ?? 0;
     final pct = total > 0 ? (achieved / total).clamp(0.0, 1.0) : 0.0;
+    final canDistribute =
+        viewer.role.isManager ||
+        viewer.role.isDirector ||
+        (viewer.role.isAssistant && viewer.permissions.distributeTargets);
+    final hasPending = target?.hasPendingDistribution ?? false;
+    final myAssigned = target?.targetFor(viewer.uid) ?? 0;
+    final myAchieved = target?.achievedFor(viewer.uid) ?? 0;
+    final myRemaining = target?.remainingFor(viewer.uid) ?? 0;
+    final myPct = myAssigned > 0 ? (myAchieved / myAssigned).clamp(0.0, 1.0) : 0.0;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (viewer.role.isAssistant) ...[
+          HudCard(
+            highlighted: true,
+            accent: AppColors.info,
+            onTap: () => context.push(AppRoutes.trainerTargetPath(viewer.uid)),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'MY ASSISTANT TARGET',
+                        style: AppTypography.hudLabel.copyWith(color: AppColors.info),
+                      ),
+                    ),
+                    Text(
+                      '${(myPct * 100).toStringAsFixed(0)}%',
+                      style: AppTypography.number.copyWith(fontSize: 18, color: AppColors.info),
+                    ),
+                    SizedBox(width: 6.w),
+                    const Icon(Icons.chevron_right_rounded, color: AppColors.info),
+                  ],
+                ),
+                SizedBox(height: 6.h),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(5.r),
+                  child: LinearProgressIndicator(
+                    value: myPct,
+                    minHeight: 7.h,
+                    backgroundColor: AppColors.surfaceHigh,
+                    color: myPct >= 1 ? AppColors.success : AppColors.info,
+                  ),
+                ),
+                SizedBox(height: 8.h),
+                Row(
+                  children: [
+                    _miniStat('My Goal', '${myAssigned.toStringAsFixed(0)} EGP'),
+                    _miniStat('Achieved', '${myAchieved.toStringAsFixed(0)} EGP', AppColors.success),
+                    _miniStat('Left', '${myRemaining.toStringAsFixed(0)} EGP', AppColors.warning),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          SizedBox(height: 12.h),
+        ],
+        if (hasPending && target != null) ...[
+          HudCard(
+            highlighted: true,
+            accent: AppColors.warning,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.pending_actions_rounded, color: AppColors.warning),
+                    SizedBox(width: 8.w),
+                    Expanded(
+                      child: Text(
+                        'PENDING DISTRIBUTION BY ${(target!.pendingByName ?? 'ASSISTANT').toUpperCase()}',
+                        style: AppTypography.hudLabel.copyWith(color: AppColors.warning),
+                      ),
+                    ),
+                  ],
+                ),
+                SizedBox(height: 6.h),
+                Text(
+                  'Proposed total: ${target!.pendingDistributedTotal.toStringAsFixed(0)} EGP'
+                  ' · ${viewer.role.isAssistant ? 'Waiting for Manager confirmation' : 'Review & confirm below'}',
+                  style: AppTypography.caption,
+                ),
+                SizedBox(height: 8.h),
+                for (final t in trainers)
+                  if (target!.pendingTargetFor(t.uid) > 0 || target!.targetFor(t.uid) > 0)
+                    Padding(
+                      padding: EdgeInsets.only(bottom: 4.h),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '${t.name} (${t.role.isAssistant ? 'Assistant' : 'Coach'})',
+                              style: AppTypography.caption,
+                            ),
+                          ),
+                          Text(
+                            '${target!.targetFor(t.uid).toStringAsFixed(0)} → '
+                            '${target!.pendingTargetFor(t.uid).toStringAsFixed(0)} EGP',
+                            style: AppTypography.label.copyWith(
+                              fontSize: 12,
+                              color: AppColors.warning,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                if (viewer.role.isManager || viewer.role.isDirector) ...[
+                  SizedBox(height: 10.h),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: NeonButton(
+                          label: 'Decline',
+                          icon: Icons.close_rounded,
+                          variant: NeonVariant.danger,
+                          height: 38.h,
+                          onPressed: () => onConfirmDistribution(false),
+                        ),
+                      ),
+                      SizedBox(width: 10.w),
+                      Expanded(
+                        child: NeonButton(
+                          label: 'Confirm',
+                          icon: Icons.check_rounded,
+                          height: 38.h,
+                          onPressed: () => onConfirmDistribution(true),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
+          SizedBox(height: 12.h),
+        ],
+        if (target?.distributionStatus == 'rejected' &&
+            target?.distributionNote != null &&
+            viewer.role.isAssistant) ...[
+          HudNotice(
+            icon: Icons.info_outline_rounded,
+            color: AppColors.danger,
+            title: 'Last distribution proposal declined',
+            message: 'Manager note: ${target!.distributionNote}',
+          ),
+          SizedBox(height: 12.h),
+        ],
         HudCard(
           highlighted: true,
           child: Column(
@@ -451,9 +713,11 @@ class _BoardContent extends StatelessWidget {
                       height: 38.h,
                       onPressed: onSetBranchTarget,
                     ),
-                  if (viewer.role.isManager || viewer.role.isAssistant || viewer.role.isDirector)
+                  if (canDistribute)
                     NeonButton(
-                      label: 'Distribute to Trainers',
+                      label: viewer.role.isAssistant
+                          ? 'Propose Distribution'
+                          : 'Distribute Targets',
                       icon: Icons.pie_chart_rounded,
                       variant: viewer.role.isDirector ? NeonVariant.ghost : NeonVariant.primary,
                       expand: false,
@@ -462,12 +726,20 @@ class _BoardContent extends StatelessWidget {
                     ),
                 ],
               ),
+              if (viewer.role.isAssistant && !viewer.permissions.distributeTargets)
+                Padding(
+                  padding: EdgeInsets.only(top: 6.h),
+                  child: Text(
+                    'Ask your Fitness Manager for target distribution permission to distribute.',
+                    style: AppTypography.caption,
+                  ),
+                ),
             ],
           ),
         ),
-        SectionHeader(title: 'Trainers & Members', trailing: '${trainers.length}'),
+        SectionHeader(title: 'Coaches & Assistants', trailing: '${trainers.length}'),
         if (trainers.isEmpty)
-          const EmptyState(icon: Icons.sports_rounded, title: 'No trainers in this branch')
+          const EmptyState(icon: Icons.sports_rounded, title: 'No coaches or assistants in this branch')
         else
           for (final t in trainers)
             Padding(
@@ -479,6 +751,65 @@ class _BoardContent extends StatelessWidget {
                 members: clients.where((c) => c.allTrainerIds.contains(t.uid)).toList(),
                 canComment: viewer.role.isManager || viewer.role.isDirector,
                 onComment: () => onCommentTrainer(t),
+              ),
+            ),
+        SectionHeader(
+          title: 'Monthly Activity Log',
+          trailing: '${target?.events.length ?? 0}',
+        ),
+        if (target == null || target!.events.isEmpty)
+          Padding(
+            padding: EdgeInsets.only(bottom: 12.h),
+            child: Text(
+              'No target actions or revenue recorded in this month yet.',
+              style: AppTypography.caption,
+            ),
+          )
+        else
+          for (final ev in target!.events)
+            Padding(
+              padding: EdgeInsets.only(bottom: 8.h),
+              child: HudCard(
+                padding: EdgeInsets.all(11.r),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      switch (ev.action) {
+                        'branch_target' => Icons.flag_rounded,
+                        'confirmed_distribution' || 'distributed' => Icons.pie_chart_rounded,
+                        'proposed_distribution' => Icons.pending_actions_rounded,
+                        'declined_distribution' => Icons.cancel_outlined,
+                        _ => Icons.payments_rounded,
+                      },
+                      size: 18.r,
+                      color: ev.action == 'declined_distribution'
+                          ? AppColors.danger
+                          : ev.action == 'proposed_distribution'
+                          ? AppColors.warning
+                          : AppColors.primary,
+                    ),
+                    SizedBox(width: 10.w),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(ev.summary, style: AppTypography.bodyMedium.copyWith(fontSize: 13)),
+                          SizedBox(height: 2.h),
+                          Text(
+                            '${ev.actorName} (${ev.actorRole}) · ${DateX.short(ev.at)} ${DateX.time(ev.at)}',
+                            style: AppTypography.caption,
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (ev.amount != null && ev.amount! > 0)
+                      HudBadge(
+                        text: '${ev.amount!.toStringAsFixed(0)} EGP',
+                        color: ev.action == 'revenue' ? AppColors.success : AppColors.primary,
+                      ),
+                  ],
+                ),
               ),
             ),
       ],
@@ -547,7 +878,24 @@ class _TrainerTargetCardState extends State<_TrainerTargetCard> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(widget.trainer.name, style: AppTypography.title.copyWith(fontSize: 15)),
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            widget.trainer.name,
+                            style: AppTypography.title.copyWith(fontSize: 15),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        SizedBox(width: 6.w),
+                        HudBadge(
+                          text: widget.trainer.role.isAssistant ? 'Assistant' : 'Coach',
+                          color: widget.trainer.role.isAssistant
+                              ? AppColors.info
+                              : AppColors.primary,
+                        ),
+                      ],
+                    ),
                     Text(
                       'Target: ${widget.assigned.toStringAsFixed(0)} · '
                       'Done: ${widget.achieved.toStringAsFixed(0)} · '

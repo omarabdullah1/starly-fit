@@ -7,6 +7,7 @@ import 'package:starly_fit/features/clients/data/models/client.dart';
 import 'package:starly_fit/features/clients/data/models/subscription_package.dart';
 import 'package:starly_fit/features/requests/data/models/app_request.dart';
 import 'package:starly_fit/features/requests/data/models/request_policy.dart';
+import 'package:starly_fit/features/targets/data/models/branch_target.dart';
 
 void main() {
   AppRequest offDay(RequestStatus status) => AppRequest(
@@ -273,5 +274,48 @@ void main() {
     expect(c.canBookWith('t1'), isTrue);
     expect(c.canBookWith('t2'), isFalse);
     expect(c.canBookWith('t3'), isFalse);
+  });
+
+  test('AssistantPermissions.distributeTargets & BranchTarget pending/events', () {
+    const perm = AssistantPermissions(distributeTargets: true);
+    expect(AssistantPermissions.fromMap(perm.toMap()).distributeTargets, isTrue);
+
+    final target = BranchTarget.fromMap('b1_2026_12', {
+      'branchId': 'b1',
+      'branchName': 'Main',
+      'year': 2026,
+      'month': 12,
+      'totalTarget': 50000,
+      'distributionStatus': 'pending_manager',
+      'pendingTrainerTargets': {'t1': 30000, 'a1': 20000},
+      'pendingById': 'a1',
+      'pendingByName': 'Asst',
+      'events': [
+        {
+          'action': 'branch_target',
+          'summary': 'Director set 50000 EGP',
+          'actorId': 'd1',
+          'actorName': 'Dir',
+          'actorRole': 'Fitness Director',
+          'at': DateTime(2026, 12, 1),
+        },
+        {
+          'action': 'revenue',
+          'summary': 'Coach Ali +2400 EGP',
+          'actorId': 't1',
+          'actorName': 'Coach Ali',
+          'actorRole': 'Coach',
+          'subjectId': 't1',
+          'amount': 2400,
+          'at': DateTime(2026, 12, 2),
+        },
+      ],
+    });
+    expect(target.hasPendingDistribution, isTrue);
+    expect(target.pendingDistributedTotal, 50000);
+    expect(target.pendingTargetFor('a1'), 20000);
+    expect(target.events.length, 2);
+    expect(target.eventsFor('t1').length, 2);
+    expect(target.eventsFor('a1').length, 1);
   });
 }

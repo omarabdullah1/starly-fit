@@ -179,7 +179,7 @@ class _CrewDetailViewState extends State<_CrewDetailView> {
                   ],
                 ),
               ),
-              if (user.role.isTrainer) ...[
+              if (user.role.isTrainer || user.role.isAssistant) ...[
                 SizedBox(height: 10.h),
                 NeonButton(
                   label: 'Target & Revenue Details',
@@ -187,6 +187,8 @@ class _CrewDetailViewState extends State<_CrewDetailView> {
                   variant: NeonVariant.ghost,
                   onPressed: () => context.push(AppRoutes.trainerTargetPath(user.uid)),
                 ),
+              ],
+              if (user.role.isTrainer) ...[
                 SizedBox(height: 10.h),
                 NeonButton(
                   label: 'Sessions history',
@@ -324,6 +326,25 @@ class _CrewDetailViewState extends State<_CrewDetailView> {
                             ],
                           ),
                         ),
+                      const Divider(),
+                      SwitchListTile(
+                        value: user.permissions.distributeTargets,
+                        onChanged: state.submitting
+                            ? null
+                            : (v) => cubit.saveUser(
+                                user.copyWith(
+                                  permissions: user.permissions.copyWith(distributeTargets: v),
+                                ),
+                                ok: v
+                                    ? 'Target distribution permission granted'
+                                    : 'Target distribution permission revoked',
+                              ),
+                        title: Text('Distribute monthly targets', style: AppTypography.label),
+                        subtitle: Text(
+                          'Lets this assistant distribute branch target across staff (needs manager confirmation).',
+                          style: AppTypography.caption,
+                        ),
+                      ),
                     ],
                   ),
                 ),

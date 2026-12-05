@@ -319,6 +319,7 @@ class _DetailsBody extends StatelessWidget {
         final bDate = b.plan?.activatedAt ?? b.client.activatedAt ?? DateTime(2000);
         return bDate.compareTo(aDate);
       });
+    final relevantEvents = target?.eventsFor(trainer.uid) ?? const <TargetEvent>[];
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -344,7 +345,7 @@ class _DetailsBody extends StatelessWidget {
                       children: [
                         Text(trainer.name, style: AppTypography.title),
                         Text(
-                          '${trainer.schedule.shiftType.label} · '
+                          '${trainer.role.isAssistant ? 'Assistant' : trainer.schedule.shiftType.label} · '
                           '${DateX.hourLabel(trainer.schedule.startHour)}–${DateX.hourLabel(trainer.schedule.endHour)}',
                           style: AppTypography.caption,
                         ),
@@ -536,7 +537,62 @@ class _DetailsBody extends StatelessWidget {
             },
           ),
 
-        // 4. Member-by-member revenue & package breakdown
+        // 4. Monthly Activity Log (what happened this month)
+        SectionHeader(
+          title: 'Monthly Activity Log',
+          trailing: '${relevantEvents.length}',
+        ),
+        if (relevantEvents.isEmpty)
+          Padding(
+            padding: EdgeInsets.only(bottom: 10.h),
+            child: Text(
+              'No activity recorded for this month yet.',
+              style: AppTypography.caption,
+            ),
+          )
+        else
+          for (final ev in relevantEvents)
+            Padding(
+              padding: EdgeInsets.only(bottom: 8.h),
+              child: HudCard(
+                padding: EdgeInsets.all(11.r),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      ev.action == 'revenue'
+                          ? Icons.payments_rounded
+                          : ev.action == 'branch_target'
+                          ? Icons.flag_rounded
+                          : Icons.pie_chart_rounded,
+                      size: 18.r,
+                      color: ev.action == 'revenue' ? AppColors.success : AppColors.primary,
+                    ),
+                    SizedBox(width: 10.w),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(ev.summary, style: AppTypography.bodyMedium.copyWith(fontSize: 13)),
+                          SizedBox(height: 2.h),
+                          Text(
+                            '${ev.actorName} (${ev.actorRole}) · ${DateX.short(ev.at)} ${DateX.time(ev.at)}',
+                            style: AppTypography.caption,
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (ev.amount != null && ev.amount! > 0)
+                      HudBadge(
+                        text: '${ev.amount!.toStringAsFixed(0)} EGP',
+                        color: ev.action == 'revenue' ? AppColors.success : AppColors.primary,
+                      ),
+                  ],
+                ),
+              ),
+            ),
+
+        // 5. Member-by-member revenue & package breakdown
         SectionHeader(title: 'Members & Plans', trailing: '${sortedPlans.length}'),
         if (sortedPlans.isEmpty)
           const EmptyState(

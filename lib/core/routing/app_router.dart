@@ -81,7 +81,10 @@ class AppRouter {
       ),
       GoRoute(
         path: AppRoutes.renewal,
-        pageBuilder: (context, state) => _slide(state, const RenewalRequestScreen()),
+        pageBuilder: (context, state) => _slide(
+          state,
+          RenewalRequestScreen(initialTrainerId: state.extra as String?),
+        ),
       ),
       GoRoute(
         path: AppRoutes.targets,

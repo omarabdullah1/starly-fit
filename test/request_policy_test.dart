@@ -175,4 +175,103 @@ void main() {
     expect(BodyMath.bmiCategory(24.7), 'Normal');
     expect(BodyMath.bmi(weightKg: null, heightCm: 180), isNull);
   });
+
+  test('coach_join two-stage flow: request -> accept -> member payment -> confirm', () {
+    const member = AppUser(uid: 'member', role: UserRole.client, name: 'Mem');
+
+    final stage1 = AppRequest(
+      id: 'cj1',
+      type: RequestType.coachJoin,
+      status: RequestStatus.pendingTrainer,
+      branchId: 'b1',
+      createdById: 'member',
+      createdByName: 'Mem',
+      createdByRole: 'client',
+      createdAt: DateTime(2030),
+      trainerId: 't1',
+      trainerName: 'T',
+      clientId: 'c1',
+      coachAccepted: false,
+    );
+    expect(RequestPolicy.canAct(stage1, trainer), isTrue);
+    expect(RequestPolicy.canAct(stage1, member), isFalse);
+    expect(RequestPolicy.next(stage1, trainer, approve: true), RequestStatus.pendingMember);
+    expect(RequestPolicy.next(stage1, trainer, approve: false), RequestStatus.rejected);
+
+    final accepted = AppRequest(
+      id: 'cj1',
+      type: RequestType.coachJoin,
+      status: RequestStatus.pendingMember,
+      branchId: 'b1',
+      createdById: 'member',
+      createdByName: 'Mem',
+      createdByRole: 'client',
+      createdAt: DateTime(2030),
+      trainerId: 't1',
+      trainerName: 'T',
+      clientId: 'c1',
+      coachAccepted: true,
+      packageSessions: 8,
+      packagePrice: 2400,
+    );
+    expect(accepted.statusBadgeLabel, 'Accepted');
+    expect(RequestPolicy.canAct(accepted, member), isTrue);
+    expect(RequestPolicy.canAct(accepted, trainer), isFalse);
+    expect(RequestPolicy.next(accepted, member, approve: true), RequestStatus.pendingTrainer);
+
+    final paid = AppRequest(
+      id: 'cj1',
+      type: RequestType.coachJoin,
+      status: RequestStatus.pendingTrainer,
+      branchId: 'b1',
+      createdById: 'member',
+      createdByName: 'Mem',
+      createdByRole: 'client',
+      createdAt: DateTime(2030),
+      trainerId: 't1',
+      trainerName: 'T',
+      clientId: 'c1',
+      coachAccepted: true,
+      paymentMethod: 'instapay',
+      packageSessions: 8,
+      packagePrice: 2400,
+    );
+    expect(paid.statusBadgeLabel, 'Confirm Payment');
+    expect(RequestPolicy.canAct(paid, trainer), isTrue);
+    expect(RequestPolicy.canConvertInstaPayToCash(paid, director), isTrue);
+    expect(RequestPolicy.canConvertInstaPayToCash(paid, trainer), isFalse);
+    expect(RequestPolicy.next(paid, trainer, approve: true), RequestStatus.approved);
+  });
+
+  test('multi-coach Client helpers resolve plans and booking per trainer', () {
+    final c = Client(
+      id: 'c1',
+      name: 'Omar',
+      phone: '01000000000',
+      trainerId: 't1',
+      trainerName: 'Coach 1',
+      branchId: 'b1',
+      trainerIds: const ['t1', 't2'],
+      coachPlans: const {
+        't1': CoachSubscription(
+          trainerId: 't1',
+          trainerName: 'Coach 1',
+          packageSessions: 8,
+          remainingSessions: 3,
+        ),
+        't2': CoachSubscription(
+          trainerId: 't2',
+          trainerName: 'Coach 2',
+          packageSessions: 12,
+          remainingSessions: 0,
+        ),
+      },
+    );
+    expect(c.allTrainerIds, ['t1', 't2']);
+    expect(c.planFor('t1')?.remainingSessions, 3);
+    expect(c.planFor('t2')?.remainingSessions, 0);
+    expect(c.canBookWith('t1'), isTrue);
+    expect(c.canBookWith('t2'), isFalse);
+    expect(c.canBookWith('t3'), isFalse);
+  });
 }

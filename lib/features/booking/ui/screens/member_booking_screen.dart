@@ -46,6 +46,34 @@ class MemberBookingScreen extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text('BOOK A SESSION', style: AppTypography.hudHeadline),
+                    if (state.trainers.length > 1) ...[
+                      SizedBox(height: 8.h),
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            for (final t in state.trainers)
+                              Padding(
+                                padding: EdgeInsets.only(right: 8.w),
+                                child: ChoiceChip(
+                                  label: Text(
+                                    'Coach ${t.firstName}',
+                                    style: AppTypography.label.copyWith(
+                                      color: t.uid == trainer?.uid
+                                          ? AppColors.onPrimary
+                                          : AppColors.textPrimary,
+                                    ),
+                                  ),
+                                  selected: t.uid == trainer?.uid,
+                                  selectedColor: AppColors.primary,
+                                  backgroundColor: AppColors.surface,
+                                  onSelected: (_) => cubit.selectTrainer(t.uid),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
                     if (trainer != null)
                       Text(
                         'Coach ${trainer.name} · ${DateX.hourLabel(trainer.schedule.startHour)}–${DateX.hourLabel(trainer.schedule.endHour)}',
@@ -57,12 +85,26 @@ class MemberBookingScreen extends StatelessWidget {
                 ),
               ),
             ),
+            if (trainer == null)
+              SliverFillRemaining(
+                hasScrollBody: false,
+                child: Padding(
+                  padding: EdgeInsets.all(24.r),
+                  child: const EmptyState(
+                    icon: Icons.qr_code_scanner_rounded,
+                    title: 'No active coaches yet',
+                    message:
+                        'Scan a coach QR from your Home tab, wait for their acceptance, and complete payment to start booking.',
+                  ),
+                ),
+              )
+            else ...[
             SliverToBoxAdapter(
               child: DayStrip(
                 days: state.days,
                 selected: state.selectedDay,
                 onSelect: cubit.selectDay,
-                isOff: (d) => trainer?.isOffOn(d, DateX.dayKey(d)) ?? false,
+                isOff: (d) => trainer.isOffOn(d, DateX.dayKey(d)),
                 dotCount: (d) {
                   final key = DateX.dayKey(d);
                   final mine = state.mySessions.where(
@@ -103,7 +145,7 @@ class MemberBookingScreen extends StatelessWidget {
                   final slot = state.slots[i];
                   return HourSlotTile(
                     slot: slot,
-                    ownTrainerId: trainer?.uid,
+                    ownTrainerId: trainer.uid,
                     clientId: state.client?.id,
                     busy: state.busyHour == slot.hour,
                     onTap: _tapHandler(context, state, slot),
@@ -111,6 +153,7 @@ class MemberBookingScreen extends StatelessWidget {
                 }, childCount: state.slots.length),
               ),
             ),
+            ],
           ],
         );
       },
@@ -165,8 +208,12 @@ class MemberBookingScreen extends StatelessWidget {
     Client client,
   ) async {
     final joining = slot.state == SlotState.groupOpen;
-    final canChoose = !joining && client.trainingType == TrainingType.oneToOne;
-    var type = joining ? TrainingType.group : client.trainingType;
+    final activeTid = state.trainer?.uid ?? '';
+    final planType =
+        (activeTid.isNotEmpty ? client.planFor(activeTid)?.trainingType : null) ??
+        client.trainingType;
+    final canChoose = !joining && planType == TrainingType.oneToOne;
+    var type = joining ? TrainingType.group : planType;
 
     final confirmed = await showModalBottomSheet<bool>(
       context: context,

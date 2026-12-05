@@ -86,6 +86,12 @@ class _DetailViewState extends State<_DetailView> {
                 : const LoadingView(),
           );
         }
+        final targetTid = me.role.isTrainer
+            ? me.uid
+            : (client.trainerId.isNotEmpty
+                  ? client.trainerId
+                  : (client.allTrainerIds.firstOrNull ?? ''));
+        final activePlan = targetTid.isNotEmpty ? client.planFor(targetTid) : null;
         return HudScaffold(
           title: client.name.split(' ').first,
           counter: 'LVL ${client.level}',
@@ -109,7 +115,7 @@ class _DetailViewState extends State<_DetailView> {
                 AppRoutes.memberHistoryPath(client.id),
                 extra: MemberHistoryArgs(
                   name: client.name.split(' ').first,
-                  ownTrainerId: client.trainerId,
+                  ownTrainerId: targetTid.isNotEmpty ? targetTid : client.trainerId,
                 ),
               ),
               icon: const Icon(Icons.history_rounded, color: AppColors.primary),
@@ -138,11 +144,15 @@ class _DetailViewState extends State<_DetailView> {
               SizedBox(height: 12.h),
               _SubscriptionCard(
                 client: client,
+                plan: activePlan,
                 me: me,
                 busy: state.actionBusy,
-                onActivate: () => _openActivationSheet(context, cubit, client, me),
-                onCheckIn: () => cubit.checkInSession(me),
-                onTransfer: () => _openTransferSheet(context, client, me),
+                onActivate: () => _openActivationSheet(context, cubit, client, me, targetTid),
+                onCheckIn: () => cubit.checkInSession(
+                  me,
+                  trainerId: targetTid.isNotEmpty ? targetTid : null,
+                ),
+                onTransfer: () => _openTransferSheet(context, client, me, targetTid),
               ).hudIn(1),
               SizedBox(height: 12.h),
               LevelHeader(
@@ -182,11 +192,15 @@ class _DetailViewState extends State<_DetailView> {
     ClientDetailCubit cubit,
     Client client,
     AppUser me,
+    String targetTrainerId,
   ) async {
     final cfg = await getIt<TargetsRepository>().fetchAppConfig();
     if (!context.mounted) return;
-    int sessions = client.packageSessions > 0 ? client.packageSessions : 8;
-    TrainingType type = client.trainingType;
+    final plan = targetTrainerId.isNotEmpty ? client.planFor(targetTrainerId) : null;
+    int sessions = (plan?.packageSessions ?? client.packageSessions) > 0
+        ? (plan?.packageSessions ?? client.packageSessions)
+        : 8;
+    TrainingType type = plan?.trainingType ?? client.trainingType;
     int discount = 0;
     PaymentMethod method = PaymentMethod.cash;
     final can15 = me.discount15Unlocked || me.role.isDirector;
@@ -311,6 +325,10 @@ class _DetailViewState extends State<_DetailView> {
                         packagePrice: price,
                         discountPct: discount,
                         paymentMethod: method,
+                        trainerId: targetTrainerId.isNotEmpty ? targetTrainerId : null,
+                        trainerName: me.role.isTrainer
+                            ? me.name
+                            : (plan?.trainerName ?? client.trainerName),
                       );
                     },
                   ),
@@ -323,10 +341,16 @@ class _DetailViewState extends State<_DetailView> {
     );
   }
 
-  Future<void> _openTransferSheet(BuildContext context, Client client, AppUser me) async {
+  Future<void> _openTransferSheet(
+    BuildContext context,
+    Client client,
+    AppUser me,
+    String fromTrainerId,
+  ) async {
+    final sourceId = fromTrainerId.isNotEmpty ? fromTrainerId : client.trainerId;
     final crew = await getIt<TeamRepository>().fetchCrew(branchId: client.branchId);
-    final trainers = crew.where((u) => u.role.isTrainer && u.uid != client.trainerId).toList();
-    final fromTrainer = crew.where((u) => u.uid == client.trainerId).firstOrNull;
+    final trainers = crew.where((u) => u.role.isTrainer && u.uid != sourceId).toList();
+    final fromTrainer = crew.where((u) => u.uid == sourceId).firstOrNull;
     if (!context.mounted) return;
     if (trainers.isEmpty || fromTrainer == null) {
       showHudSnack(context, 'No other trainers in this branch.', error: true);
@@ -464,6 +488,7 @@ class _DetailViewState extends State<_DetailView> {
 class _SubscriptionCard extends StatelessWidget {
   const _SubscriptionCard({
     required this.client,
+    this.plan,
     required this.me,
     required this.busy,
     required this.onActivate,
@@ -472,6 +497,7 @@ class _SubscriptionCard extends StatelessWidget {
   });
 
   final Client client;
+  final CoachSubscription? plan;
   final AppUser me;
   final bool busy;
   final VoidCallback onActivate;
@@ -480,8 +506,14 @@ class _SubscriptionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final pending = client.subscriptionStatus.isPending;
-    final active = client.subscriptionStatus.isActive;
+    final status = plan?.subscriptionStatus ?? client.subscriptionStatus;
+    final pkgSessions = plan?.packageSessions ?? client.packageSessions;
+    final remSessions = plan?.remainingSessions ?? client.remainingSessions;
+    final paid = plan?.paidAmount ?? client.paidAmount;
+    final disc = plan?.discountPct ?? client.discountPct;
+    final payMethod = plan?.paymentMethod ?? client.paymentMethod;
+    final pending = status.isPending;
+    final active = status.isActive;
     final color = pending
         ? AppColors.info
         : active
@@ -497,7 +529,7 @@ class _SubscriptionCard extends StatelessWidget {
               Icon(Icons.card_membership_rounded, color: color),
               SizedBox(width: 8.w),
               Expanded(child: Text('SUBSCRIPTION', style: AppTypography.hudTitle)),
-              HudBadge(text: client.subscriptionStatus.label, color: color),
+              HudBadge(text: status.label, color: color),
             ],
           ),
           SizedBox(height: 10.h),
@@ -508,16 +540,16 @@ class _SubscriptionCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      client.packageSessions > 0
-                          ? '${client.remainingSessions} / ${client.packageSessions} sessions left'
+                      pkgSessions > 0
+                          ? '$remSessions / $pkgSessions sessions left'
                           : 'No active package assigned yet',
                       style: AppTypography.title,
                     ),
-                    if (client.paidAmount > 0)
+                    if (paid > 0)
                       Text(
-                        'Paid: ${client.paidAmount.toStringAsFixed(0)} EGP'
-                        '${client.discountPct > 0 ? ' (-${client.discountPct}%)' : ''}'
-                        '${client.paymentMethod != null ? ' · ${client.paymentMethod!.toUpperCase()}' : ''}',
+                        'Paid: ${paid.toStringAsFixed(0)} EGP'
+                        '${disc > 0 ? ' (-$disc%)' : ''}'
+                        '${payMethod != null ? ' · ${payMethod.toUpperCase()}' : ''}',
                         style: AppTypography.caption,
                       ),
                   ],
@@ -540,7 +572,7 @@ class _SubscriptionCard extends StatelessWidget {
                   height: 40.h,
                   onPressed: onActivate,
                 ),
-                if (active && (client.packageSessions == 0 || client.remainingSessions > 0))
+                if (active && (pkgSessions == 0 || remSessions > 0))
                   NeonButton(
                     label: 'Check-in Session',
                     icon: Icons.check_circle_outline_rounded,

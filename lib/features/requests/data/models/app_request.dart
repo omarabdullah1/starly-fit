@@ -15,6 +15,9 @@ enum RequestType {
   /// Branch transfer of a crew member (director).
   transfer('transfer', 'Branch Transfer'),
 
+  /// Member scans a coach QR to join them: Coach accepts -> Member chooses payment -> Coach confirms.
+  coachJoin('coach_join', 'Coach Join'),
+
   /// Member subscription renewal (Cash / InstaPay + optional discount).
   subscriptionRenewal('subscription_renewal', 'Renewal'),
 
@@ -139,6 +142,7 @@ class AppRequest extends Equatable {
     this.paymentMethod,
     this.receiptUrl,
     this.convertedToCash = false,
+    this.coachAccepted = false,
     this.requestedShift,
     this.requestedStartHour,
     this.requestedEndHour,
@@ -159,7 +163,6 @@ class AppRequest extends Equatable {
   final String createdByRole;
   final DateTime createdAt;
 
-  // Off-day booking & shared trainer/client refs.
   final String? trainerId;
   final String? trainerName;
   final String? clientId;
@@ -170,28 +173,23 @@ class AppRequest extends Equatable {
   final String? coverTrainerId;
   final String? coverTrainerName;
 
-  // Leave & temporary transfers.
   final String? fromDay;
   final String? toDay;
   final String? reason;
 
-  /// Optional trainer appointed to approve breaks while on leave.
   final String? breakApproverId;
   final String? breakApproverName;
 
-  // Crew branch transfer.
   final String? targetUserId;
   final String? targetUserName;
   final String? toBranchId;
   final String? toBranchName;
 
-  // Member transfer (clientTransfer).
   final String? toTrainerId;
   final String? toTrainerName;
   final bool transferPermanent;
   final int? transferSessions;
 
-  // Subscription renewal (subscriptionRenewal).
   final int? packageSessions;
   final double? packagePrice;
   final int discountPct;
@@ -200,7 +198,10 @@ class AppRequest extends Equatable {
   final String? receiptUrl;
   final bool convertedToCash;
 
-  // Schedule / shift change (scheduleChange).
+  /// For [RequestType.coachJoin]: true once the coach accepts the join request
+  /// and before/during member payment selection.
+  final bool coachAccepted;
+
   final String? requestedShift;
   final int? requestedStartHour;
   final int? requestedEndHour;
@@ -212,10 +213,27 @@ class AppRequest extends Equatable {
   final bool joinsGroup;
   final String? holdSessionId;
 
+  /// Status badge text (shows "Accepted" when a coachJoin awaits member payment).
+  String get statusBadgeLabel {
+    if (type == RequestType.coachJoin && status == RequestStatus.pendingMember && coachAccepted) {
+      return 'Accepted';
+    }
+    if (type == RequestType.coachJoin && status == RequestStatus.pendingTrainer && coachAccepted) {
+      return 'Confirm Payment';
+    }
+    return status.label;
+  }
+
   /// Who has to act now, for "waiting on" labels.
   String get holderLabel => switch (status) {
-    RequestStatus.pendingTrainer => trainerName ?? 'Trainer',
-    RequestStatus.pendingMember => clientName ?? 'Member',
+    RequestStatus.pendingTrainer =>
+      type == RequestType.coachJoin && coachAccepted
+          ? '${trainerName ?? 'Coach'} (confirm payment)'
+          : (trainerName ?? 'Trainer'),
+    RequestStatus.pendingMember =>
+      type == RequestType.coachJoin && coachAccepted
+          ? '${clientName ?? 'Member'} (select payment)'
+          : (clientName ?? 'Member'),
     RequestStatus.pendingCover => coverTrainerName ?? 'Cover trainer',
     RequestStatus.pendingAssistant => 'Assistant',
     RequestStatus.pendingManager => switch (type) {
@@ -230,8 +248,10 @@ class AppRequest extends Equatable {
     RequestType.offDayBooking => '${clientName ?? 'Member'} · off-day session',
     RequestType.leave => '$createdByName · leave',
     RequestType.transfer => '${targetUserName ?? ''} · branch transfer',
+    RequestType.coachJoin =>
+      '${clientName ?? createdByName} ↔ Coach ${trainerName ?? '-'}',
     RequestType.subscriptionRenewal =>
-      '${clientName ?? createdByName} · ${packageSessions ?? 0} sessions',
+      '${clientName ?? createdByName} · ${packageSessions ?? 0} sessions (${trainerName ?? 'Coach'})',
     RequestType.discountUnlock => '$createdByName · 15% discount unlock',
     RequestType.clientTransfer =>
       '${clientName ?? 'Member'} → ${toTrainerName ?? 'New coach'}',
@@ -250,6 +270,14 @@ class AppRequest extends Equatable {
           ? DateX.pretty(DateX.parseDay(fromDay!))
           : '${DateX.short(DateX.parseDay(fromDay!))} → ${DateX.short(DateX.parseDay(toDay!))}',
     RequestType.transfer => 'To ${toBranchName ?? '-'}',
+    RequestType.coachJoin =>
+      !coachAccepted
+          ? 'Awaiting coach approval (${sessionType == 'group' ? 'Group' : '1:1'})'
+          : paymentMethod == null
+          ? 'Accepted · ${packageSessions ?? 0} sessions (${finalAmount?.toStringAsFixed(0) ?? '0'} EGP) — Tap to choose payment'
+          : '${packageSessions ?? 0} sessions · ${paymentMethod == 'instapay' ? 'InstaPay' : 'Cash'}'
+                '${convertedToCash ? ' (Converted to Cash)' : ''}'
+                '${finalAmount != null ? ' · ${finalAmount!.toStringAsFixed(0)} EGP' : ''}',
     RequestType.subscriptionRenewal =>
       '${paymentMethod == 'instapay' ? 'InstaPay' : 'Cash'}'
           '${convertedToCash ? ' (Converted to Cash)' : ''}'
@@ -305,6 +333,7 @@ class AppRequest extends Equatable {
       paymentMethod: FsX.strOrNull(m['paymentMethod']),
       receiptUrl: FsX.strOrNull(m['receiptUrl']),
       convertedToCash: FsX.boolean(m['convertedToCash']),
+      coachAccepted: FsX.boolean(m['coachAccepted']),
       requestedShift: FsX.strOrNull(m['requestedShift']),
       requestedStartHour: FsX.integer(m['requestedStartHour']),
       requestedEndHour: FsX.integer(m['requestedEndHour']),
@@ -360,6 +389,7 @@ class AppRequest extends Equatable {
     'paymentMethod': paymentMethod,
     'receiptUrl': receiptUrl,
     'convertedToCash': convertedToCash,
+    'coachAccepted': coachAccepted,
     'requestedShift': requestedShift,
     'requestedStartHour': requestedStartHour,
     'requestedEndHour': requestedEndHour,
@@ -385,6 +415,7 @@ class AppRequest extends Equatable {
     paymentMethod,
     receiptUrl,
     convertedToCash,
+    coachAccepted,
     discountPct,
     finalAmount,
     toTrainerId,

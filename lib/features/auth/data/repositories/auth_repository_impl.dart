@@ -8,6 +8,7 @@ import '../../../../core/utils/phone.dart';
 import '../../../../core/utils/result.dart';
 import '../../../clients/data/models/body_metric.dart';
 import '../../../clients/data/models/client.dart';
+import '../../../requests/data/models/app_request.dart';
 import '../models/app_user.dart';
 import '../models/user_role.dart';
 import 'auth_repository.dart';
@@ -85,6 +86,7 @@ class AuthRepositoryImpl implements AuthRepository {
       final resolvedBranch = branchId.isNotEmpty ? branchId : (trainer.branchId ?? '');
 
       final clientRef = _db.collection(FirestorePaths.clients).doc();
+      final reqRef = _db.collection(FirestorePaths.requests).doc();
       final bmi = BodyMath.bmi(weightKg: weightKg, heightCm: heightCm);
       final user = AppUser(
         uid: uid,
@@ -107,6 +109,8 @@ class AuthRepositoryImpl implements AuthRepository {
           'phone': normalizedPhone,
           'trainerId': trainer.uid,
           'trainerName': trainer.name,
+          'trainerIds': const <String>[],
+          'coachPlans': const <String, dynamic>{},
           'branchId': resolvedBranch,
           'age': age,
           'gender': gender.key,
@@ -131,6 +135,35 @@ class AuthRepositoryImpl implements AuthRepository {
           'createdBy': uid,
           'createdAt': FieldValue.serverTimestamp(),
         }),
+      );
+      batch.set(
+        reqRef,
+        AppRequest(
+          id: reqRef.id,
+          type: RequestType.coachJoin,
+          status: RequestStatus.pendingTrainer,
+          branchId: resolvedBranch,
+          createdById: uid,
+          createdByName: name.trim(),
+          createdByRole: UserRole.client.key,
+          createdAt: DateTime.now(),
+          trainerId: trainer.uid,
+          trainerName: trainer.name,
+          clientId: clientRef.id,
+          clientName: name.trim(),
+          sessionType: trainingType.key,
+          coachAccepted: false,
+          history: [
+            RequestEvent(
+              byId: uid,
+              byName: name.trim(),
+              role: UserRole.client.label,
+              action: 'Requested to join coach',
+              at: DateTime.now(),
+            ),
+          ],
+          participantIds: [uid, trainer.uid],
+        ).toMap(),
       );
       if (weightKg != null) {
         batch.set(

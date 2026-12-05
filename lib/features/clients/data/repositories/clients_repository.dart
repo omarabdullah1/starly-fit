@@ -25,10 +25,12 @@ abstract interface class ClientsRepository {
     required double packagePrice,
     required int discountPct,
     required PaymentMethod paymentMethod,
+    String? trainerId,
+    String? trainerName,
   });
 
-  /// Confirms 1 attended session for [client] (typically after scanning member QR).
-  Future<Result<void>> confirmSessionCheckIn(Client client, AppUser actor);
+  /// Confirms 1 attended session for [client] under [trainerId] (or actor's coach id).
+  Future<Result<void>> confirmSessionCheckIn(Client client, AppUser actor, {String? trainerId});
 
   Stream<List<BodyMetric>> watchMetrics(String clientId);
   Future<List<BodyMetric>> fetchMetrics(String clientId);

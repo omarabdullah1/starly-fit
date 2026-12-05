@@ -51,8 +51,10 @@ rules_version = '2';
 // Fields:
 //   - name: string (required, 1..120 chars)
 //   - phone: string (required, 1..30 chars)
-//   - trainerId: string (required, 1..80 chars)
+//   - trainerId: string (required, 0..80 chars; may be '' before coach confirms)
 //   - trainerName: string|null (optional, <= 120 chars)
+//   - trainerIds: list (optional, <= 30)
+//   - coachPlans: map (optional, <= 30 entries)
 //   - branchId: string (required, <= 80 chars)
 //   - age: int|null (optional, 1..120)
 //   - gender: string (optional: 'male'|'female')
@@ -106,8 +108,9 @@ rules_version = '2';
 // Collection: requests
 // Document ID: {requestId}
 // Fields:
-//   - type: string (required: 'off_day_booking'|'leave'|'transfer'|'subscription_renewal'|'discount_unlock'|'client_transfer'|'schedule_change')
+//   - type: string (required: 'off_day_booking'|'leave'|'transfer'|'subscription_renewal'|'coach_join'|'discount_unlock'|'client_transfer'|'schedule_change')
 //   - status: string (required: 'pending_*'|'approved'|'rejected'|'cancelled')
+//   - coachAccepted: bool (optional; two-step coach_join state)
 //   - branchId, createdById, createdByName, createdByRole, createdAt, ...
 //
 // Collection: breaks
@@ -237,7 +240,8 @@ service cloud.firestore {
 
     function isValidClient(data) {
       return data.keys().hasOnly([
-          'name', 'phone', 'trainerId', 'trainerName', 'branchId', 'age', 'gender',
+          'name', 'phone', 'trainerId', 'trainerName', 'trainerIds', 'coachPlans',
+          'branchId', 'age', 'gender',
           'heightCm', 'weightKg', 'bmi', 'bodyFatPct', 'muscleMassKg',
           'trainingType', 'goal', 'medicalNotes', 'authUid', 'subscriptionStatus',
           'packageSessions', 'remainingSessions', 'packagePrice', 'discountPct',
@@ -248,9 +252,11 @@ service cloud.firestore {
         && data.keys().hasAll(['name', 'phone', 'trainerId', 'branchId', 'subscriptionStatus'])
         && isValidStr(data.name, 1, 120)
         && isValidStr(data.phone, 1, 30)
-        && isValidStr(data.trainerId, 1, 80)
+        && isValidStr(data.trainerId, 0, 80)
         && isValidStr(data.branchId, 0, 80)
         && data.subscriptionStatus in ['pending_activation', 'active', 'expired']
+        && (!('trainerIds' in data) || data.trainerIds == null || (data.trainerIds is list && data.trainerIds.size() <= 30))
+        && (!('coachPlans' in data) || data.coachPlans == null || (data.coachPlans is map && data.coachPlans.size() <= 30))
         && (!('trainingType' in data) || data.trainingType == null || data.trainingType in ['one_to_one', 'group'])
         && (!('packageSessions' in data) || data.packageSessions == null || (data.packageSessions is int && data.packageSessions >= 0 && data.packageSessions <= 1000))
         && (!('remainingSessions' in data) || data.remainingSessions == null || (data.remainingSessions is int && data.remainingSessions >= 0 && data.remainingSessions <= 1000))
@@ -355,9 +361,9 @@ service cloud.firestore {
           'toBranchId', 'toBranchName', 'toTrainerId', 'toTrainerName',
           'transferPermanent', 'transferSessions', 'packageSessions',
           'packagePrice', 'discountPct', 'finalAmount', 'paymentMethod',
-          'receiptUrl', 'convertedToCash', 'requestedShift', 'requestedStartHour',
-          'requestedEndHour', 'requestedDays', 'history', 'participantIds',
-          'cancelReason', 'joinsGroup', 'holdSessionId'
+          'receiptUrl', 'convertedToCash', 'coachAccepted', 'requestedShift',
+          'requestedStartHour', 'requestedEndHour', 'requestedDays', 'history',
+          'participantIds', 'cancelReason', 'joinsGroup', 'holdSessionId'
         ])
         && data.keys().hasAll([
           'type', 'status', 'branchId', 'createdById', 'createdByName',
@@ -365,7 +371,7 @@ service cloud.firestore {
         ])
         && data.type in [
           'off_day_booking', 'leave', 'transfer', 'subscription_renewal',
-          'discount_unlock', 'client_transfer', 'schedule_change'
+          'coach_join', 'discount_unlock', 'client_transfer', 'schedule_change'
         ]
         && data.status in [
           'pending_trainer', 'pending_member', 'pending_cover',
@@ -377,6 +383,7 @@ service cloud.firestore {
         && isValidStr(data.createdByName, 1, 120)
         && isValidStr(data.createdByRole, 1, 30)
         && data.createdAt is timestamp
+        && (!('coachAccepted' in data) || data.coachAccepted is bool)
         && (!('reason' in data) || data.reason == null || (data.reason is string && data.reason.size() <= 1000))
         && (!('cancelReason' in data) || data.cancelReason == null || (data.cancelReason is string && data.cancelReason.size() <= 1000))
         && (!('receiptUrl' in data) || data.receiptUrl == null || (data.receiptUrl is string && data.receiptUrl.size() <= 1000))
@@ -482,6 +489,40 @@ service cloud.firestore {
       allow delete: if isDirector();
     }
 
+    function canTrainerUpdateClientPlan() {
+      let uid = request.auth.uid;
+      let prev = resource.data;
+      let next = request.resource.data;
+      let c = changed();
+      return isTrainer()
+        && next.branchId == prev.branchId
+        && next.get('authUid', null) == prev.get('authUid', null)
+        && (uid == next.trainerId || uid in prev.get('trainerIds', []) || uid in next.get('trainerIds', []))
+        && (!c.hasAny(['coachPlans'])
+            || (next.get('coachPlans', null) is map
+                && (prev.get('coachPlans', null) is map
+                    ? next.coachPlans.diff(prev.coachPlans).affectedKeys().hasOnly([uid])
+                    : next.coachPlans.keys().hasOnly([uid]))))
+        && (!c.hasAny(['trainerIds'])
+            || (next.get('trainerIds', null) is list
+                && (prev.get('trainerIds', null) is list
+                    ? (prev.trainerIds.toSet().difference(next.trainerIds.toSet()).size() == 0
+                       && next.trainerIds.toSet().difference(prev.trainerIds.toSet()).hasOnly([uid]))
+                    : next.trainerIds.toSet().hasOnly([uid]))))
+        && (!c.hasAny(['trainerId']) || next.trainerId == uid)
+        && (!c.hasAny(['trainerId', 'trainerName', 'trainingType', 'subscriptionStatus', 'packageSessions', 'remainingSessions', 'packagePrice', 'discountPct', 'paidAmount', 'paymentMethod', 'activatedAt'])
+            || prev.trainerId == uid || prev.trainerId == '' || prev.subscriptionStatus != 'active')
+        && c.hasOnly([
+            'trainerIds', 'coachPlans', 'trainerId', 'trainerName',
+            'trainingType', 'subscriptionStatus', 'packageSessions',
+            'remainingSessions', 'packagePrice', 'discountPct',
+            'paidAmount', 'paymentMethod', 'activatedAt',
+            'sessionsCompleted', 'xp', 'updatedAt',
+            'weightKg', 'heightCm', 'bmi', 'bodyFatPct', 'muscleMassKg',
+            'metricsCount', 'lastMetricAt'
+          ]);
+    }
+
     // ── Members ────────────────────────────────────────────────────
     match /clients/{clientId} {
       allow read: if isCrew() || isMemberOf(clientId);
@@ -498,11 +539,14 @@ service cloud.firestore {
             && request.resource.data.get('paidAmount', 0) <= 0
             && request.resource.data.get('discountPct', 0) == 0
             && request.resource.data.get('xp', 0) == 0
-            && request.resource.data.get('sessionsCompleted', 0) == 0)
+            && request.resource.data.get('sessionsCompleted', 0) == 0
+            && (!('coachPlans' in request.resource.data) || request.resource.data.coachPlans == null || request.resource.data.coachPlans.size() == 0)
+            && (!('trainerIds' in request.resource.data) || request.resource.data.trainerIds == null || request.resource.data.trainerIds.size() == 0))
       );
 
       allow update: if isValidClient(request.resource.data) && (
         (isCrew() && sameBranch(resource.data.branchId) && sameBranch(request.resource.data.branchId))
+        || canTrainerUpdateClientPlan()
         || (isMemberOf(clientId) && changed().hasOnly([
             'weightKg', 'heightCm', 'bmi', 'bodyFatPct', 'muscleMassKg',
             'metricsCount', 'xp', 'lastMetricAt'])
@@ -599,8 +643,10 @@ service cloud.firestore {
       allow create: if isValidSession(request.resource.data) && (
         isCrew()
         || (isMember()
+            && me().get('clientId', '') != ''
             && request.resource.data.clientIds == [me().clientId]
-            && request.resource.data.trainerId == me().trainerId)
+            && (request.resource.data.trainerId == me().get('trainerId', '')
+                || request.resource.data.trainerId in get(/databases/$(db)/documents/clients/$(me().clientId)).data.get('trainerIds', [])))
       );
 
       allow update: if isValidSession(request.resource.data) && (
@@ -639,7 +685,10 @@ service cloud.firestore {
         && isValidRequest(request.resource.data)
         && request.resource.data.createdById == request.auth.uid
         && request.auth.uid in request.resource.data.get('participantIds', [request.auth.uid])
-        && (isDirector() || request.resource.data.status.matches('pending_.*'));
+        && (request.resource.data.status.matches('pending_.*') || isDirector())
+        && (request.resource.data.type != 'coach_join'
+            || (request.resource.data.status == 'pending_trainer'
+                && request.resource.data.get('coachAccepted', false) == false));
 
       allow update: if isValidRequest(request.resource.data)
         && request.resource.data.createdById == resource.data.createdById
@@ -652,21 +701,47 @@ service cloud.firestore {
                    && resource.data.type in ['discount_unlock', 'schedule_change', 'leave'])
               && resource.data.type != 'discount_unlock'
               && (
-                ((isManager()
-                  || (isAssistant()
-                      && (resource.data.type != 'client_transfer'
-                          || me().get('permissions', {}).get('approveMemberTransfer', false) == true)))
+                (resource.data.type != 'coach_join'
+                 && (isManager()
+                     || (isAssistant()
+                         && (resource.data.type != 'client_transfer'
+                             || me().get('permissions', {}).get('approveMemberTransfer', false) == true)))
                  && resource.data.branchId == myBranch())
                 || (resource.data.type in ['off_day_booking', 'subscription_renewal']
                     && (resource.data.get('trainerId', '') == request.auth.uid
                         || resource.data.get('coverTrainerId', '') == request.auth.uid))
+                || (resource.data.type == 'coach_join'
+                    && resource.data.get('trainerId', '') == request.auth.uid
+                    && resource.data.status == 'pending_trainer'
+                    && ((!resource.data.get('coachAccepted', false)
+                         && ((request.resource.data.status == 'pending_member'
+                              && request.resource.data.get('coachAccepted', false) == true)
+                             || request.resource.data.status == 'rejected'))
+                        || (resource.data.get('coachAccepted', false) == true
+                            && request.resource.data.get('coachAccepted', false) == true
+                            && request.resource.data.status in ['approved', 'rejected'])))
               ))
-          // Requester: cancel while pending, or answer the "join the group?" step.
+          // Requester: cancel while pending, answer off-day group join, or submit coach_join payment.
           || (resource.data.createdById == request.auth.uid && (
                 (resource.data.status.matches('pending_.*')
-                  && request.resource.data.status == 'cancelled')
-                || (resource.data.status == 'pending_member'
-                  && request.resource.data.status in ['pending_cover', 'cancelled'])))
+                  && request.resource.data.status == 'cancelled'
+                  && changed().hasOnly(['status', 'updatedAt', 'history', 'participantIds', 'cancelReason']))
+                || (resource.data.type == 'off_day_booking'
+                    && resource.data.status == 'pending_member'
+                    && request.resource.data.status in ['pending_cover', 'cancelled'])
+                || (resource.data.type == 'coach_join'
+                    && resource.data.status == 'pending_member'
+                    && resource.data.get('coachAccepted', false) == true
+                    && request.resource.data.status == 'pending_trainer'
+                    && request.resource.data.get('coachAccepted', false) == true
+                    && request.resource.data.get('paymentMethod', '') in ['cash', 'instapay']
+                    && (request.resource.data.paymentMethod == 'cash'
+                        || (request.resource.data.get('receiptUrl', '') is string
+                            && request.resource.data.get('receiptUrl', '').size() > 0))
+                    && changed().hasOnly([
+                        'status', 'updatedAt', 'history', 'participantIds',
+                        'paymentMethod', 'receiptUrl'
+                      ]))))
         );
     }
 

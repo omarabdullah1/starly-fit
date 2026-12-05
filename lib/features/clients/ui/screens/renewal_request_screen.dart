@@ -23,7 +23,9 @@ import '../../data/repositories/clients_repository.dart';
 /// Member subscription renewal screen: choose package (1/4/8/12/24), payment
 /// type (Cash / InstaPay + screenshot / Starly Pass unavailable) & submit.
 class RenewalRequestScreen extends StatefulWidget {
-  const RenewalRequestScreen({super.key});
+  const RenewalRequestScreen({super.key, this.initialTrainerId});
+
+  final String? initialTrainerId;
 
   @override
   State<RenewalRequestScreen> createState() => _RenewalRequestScreenState();
@@ -34,6 +36,7 @@ class _RenewalRequestScreenState extends State<RenewalRequestScreen> {
   final _note = TextEditingController();
   final _picker = ImagePicker();
 
+  String? _selectedTrainerId;
   int _sessions = 8;
   PaymentMethod _method = PaymentMethod.cash;
   Uint8List? _receiptBytes;
@@ -64,19 +67,31 @@ class _RenewalRequestScreenState extends State<RenewalRequestScreen> {
     if (mounted) setState(() => _receiptBytes = bytes);
   }
 
-  Future<void> _submit(Client client, GymAppConfig config) async {
+  Future<void> _submit(
+    Client client,
+    GymAppConfig config,
+    String trainerId,
+    String? trainerName,
+    TrainingType trainingType,
+  ) async {
+    if (trainerId.isEmpty) {
+      showHudSnack(context, 'Select a coach to renew with.', error: true);
+      return;
+    }
     if (_method == PaymentMethod.instapay && _receiptBytes == null) {
       showHudSnack(context, 'Please attach your InstaPay screenshot.', error: true);
       return;
     }
     setState(() => _submitting = true);
-    final price = config.priceFor(_sessions, client.trainingType);
+    final price = config.priceFor(_sessions, trainingType);
     final r = await getIt<RequestsRepository>().createRenewalRequest(
       client: client,
       actor: _viewer,
       packageSessions: _sessions,
       packagePrice: price,
       paymentMethod: _method,
+      trainerId: trainerId,
+      trainerName: trainerName,
       receiptBytes: _receiptBytes,
       note: _note.text.trim().isEmpty ? null : _note.text.trim(),
     );
@@ -84,7 +99,7 @@ class _RenewalRequestScreenState extends State<RenewalRequestScreen> {
     setState(() => _submitting = false);
     r.when(
       success: (_) {
-        showHudSnack(context, 'Renewal request sent to your coach');
+        showHudSnack(context, 'Renewal request sent to ${trainerName ?? 'your coach'}');
         context.pop();
       },
       failure: (e) => showHudSnack(context, e, error: true),
@@ -112,15 +127,78 @@ class _RenewalRequestScreenState extends State<RenewalRequestScreen> {
           stream: getIt<TargetsRepository>().watchAppConfig(),
           builder: (context, cfgSnap) {
             final config = cfgSnap.data ?? const GymAppConfig();
-            final price = config.priceFor(_sessions, client.trainingType);
+            final plans = client.allPlans;
+            final activeTid = (_selectedTrainerId != null &&
+                    plans.any((p) => p.trainerId == _selectedTrainerId))
+                ? _selectedTrainerId!
+                : (widget.initialTrainerId != null &&
+                          plans.any((p) => p.trainerId == widget.initialTrainerId))
+                    ? widget.initialTrainerId!
+                    : (plans.firstOrNull?.trainerId ?? client.trainerId);
+            final selectedPlan = client.planFor(activeTid);
+            final effectiveType = selectedPlan?.trainingType ?? client.trainingType;
+            final effectiveTrainerName = selectedPlan?.trainerName ?? client.trainerName;
+            final price = config.priceFor(_sessions, effectiveType);
 
             return HudScaffold(
               title: 'Renew Subscription',
-              counter: client.trainingType.short,
+              counter: effectiveType.short,
               body: ListView(
                 padding: EdgeInsets.fromLTRB(20.w, 8.h, 20.w, 40.h),
                 children: [
-                  const SectionHeader(title: '1. Select Package'),
+                  const SectionHeader(title: '1. Choose Coach'),
+                  if (plans.isEmpty)
+                    const HudNotice(
+                      icon: Icons.sports_gymnastics_rounded,
+                      color: AppColors.warning,
+                      title: 'No subscribed coaches',
+                      message: 'Scan a coach QR from your Home screen and wait for approval first.',
+                    )
+                  else
+                    for (final plan in plans)
+                      Padding(
+                        padding: EdgeInsets.only(bottom: 8.h),
+                        child: HudCard(
+                          highlighted: plan.trainerId == activeTid,
+                          onTap: () => setState(() => _selectedTrainerId = plan.trainerId),
+                          padding: EdgeInsets.all(12.r),
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.sports_rounded,
+                                color: plan.trainerId == activeTid
+                                    ? AppColors.primary
+                                    : AppColors.textSecondary,
+                              ),
+                              SizedBox(width: 10.w),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      plan.trainerName ?? 'Coach',
+                                      style: AppTypography.title.copyWith(fontSize: 15),
+                                    ),
+                                    Text(
+                                      '${plan.trainingType.label} · ${plan.remainingSessions}/${plan.packageSessions} sessions left',
+                                      style: AppTypography.caption,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Icon(
+                                plan.trainerId == activeTid
+                                    ? Icons.check_circle_rounded
+                                    : Icons.radio_button_unchecked_rounded,
+                                color: plan.trainerId == activeTid
+                                    ? AppColors.primary
+                                    : AppColors.textHint,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                  const SectionHeader(title: '2. Select Package'),
                   Wrap(
                     spacing: 8.w,
                     runSpacing: 8.h,
@@ -128,7 +206,7 @@ class _RenewalRequestScreenState extends State<RenewalRequestScreen> {
                       for (final count in kPackageSessions)
                         _PackageChip(
                           sessions: count,
-                          price: config.priceFor(count, client.trainingType),
+                          price: config.priceFor(count, effectiveType),
                           selected: _sessions == count,
                           onTap: () => setState(() => _sessions = count),
                         ),
@@ -145,7 +223,7 @@ class _RenewalRequestScreenState extends State<RenewalRequestScreen> {
                             children: [
                               Text('SELECTED PLAN', style: AppTypography.hudLabel),
                               Text(
-                                '$_sessions ${client.trainingType.label} Sessions',
+                                '$_sessions ${effectiveType.label} Sessions${effectiveTrainerName != null ? ' · $effectiveTrainerName' : ''}',
                                 style: AppTypography.title,
                               ),
                             ],
@@ -158,7 +236,7 @@ class _RenewalRequestScreenState extends State<RenewalRequestScreen> {
                       ],
                     ),
                   ),
-                  const SectionHeader(title: '2. Payment Method'),
+                  const SectionHeader(title: '3. Payment Method'),
                   for (final m in PaymentMethod.values)
                     Padding(
                       padding: EdgeInsets.only(bottom: 8.h),
@@ -228,7 +306,15 @@ class _RenewalRequestScreenState extends State<RenewalRequestScreen> {
                     label: 'Send Renewal Request',
                     icon: Icons.send_rounded,
                     loading: _submitting,
-                    onPressed: () => _submit(client, config),
+                    onPressed: plans.isEmpty
+                        ? null
+                        : () => _submit(
+                              client,
+                              config,
+                              activeTid,
+                              effectiveTrainerName,
+                              effectiveType,
+                            ),
                   ),
                 ],
               ),
@@ -332,7 +418,7 @@ class _PaymentTile extends StatelessWidget {
                     switch (method) {
                       PaymentMethod.cash => 'Pay in cash & your trainer confirms',
                       PaymentMethod.instapay => 'Pay via InstaPay link & upload screenshot',
-                      PaymentMethod.starlyPass => 'Digital gym pass (coming soon)',
+                      PaymentMethod.starlyPass => 'غير متاح حاليا · Digital gym pass coming soon',
                     },
                     style: AppTypography.caption,
                   ),
@@ -340,7 +426,7 @@ class _PaymentTile extends StatelessWidget {
               ),
             ),
             if (!available)
-              const HudBadge(text: 'Unavailable', color: AppColors.danger)
+              const HudBadge(text: 'غير متاح حاليا', color: AppColors.danger)
             else if (selected)
               const Icon(Icons.check_circle_rounded, color: AppColors.primary)
             else

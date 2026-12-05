@@ -6,6 +6,7 @@ import '../../../../core/firebase/secondary_auth.dart';
 import '../../../../core/utils/body_math.dart';
 import '../../../../core/utils/phone.dart';
 import '../../../../core/utils/result.dart';
+import '../../../../core/utils/stream_x.dart';
 import '../../../auth/data/models/app_user.dart';
 import '../../../auth/data/models/user_role.dart';
 import '../../../targets/data/repositories/targets_repository.dart';
@@ -37,20 +38,32 @@ class ClientsRepositoryImpl implements ClientsRepository {
   CollectionReference<Map<String, dynamic>> _notes(String id) =>
       _clients.doc(id).collection(FirestorePaths.notes);
 
-  List<Client> _sorted(QuerySnapshot<Map<String, dynamic>> s) =>
-      s.docs.map(Client.fromDoc).toList()
-        ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+  List<Client> _sorted(Iterable<Client> items) {
+    final map = {for (final c in items) c.id: c};
+    final list = map.values.toList()
+      ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    return list;
+  }
 
   @override
-  Stream<List<Client>> watchTrainerClients(String trainerId) =>
-      _clients.where('trainerId', isEqualTo: trainerId).snapshots().map(_sorted);
+  Stream<List<Client>> watchTrainerClients(String trainerId) => StreamX.combineAll([
+    _clients.where('trainerIds', arrayContains: trainerId).snapshots().map(
+      (s) => s.docs.map(Client.fromDoc).toList(),
+    ),
+    _clients.where('trainerId', isEqualTo: trainerId).snapshots().map(
+      (s) => s.docs.map(Client.fromDoc).toList(),
+    ),
+  ]).map((lists) => _sorted(lists.expand((l) => l)));
 
   @override
-  Stream<List<Client>> watchBranchClients(String branchId) =>
-      _clients.where('branchId', isEqualTo: branchId).snapshots().map(_sorted);
+  Stream<List<Client>> watchBranchClients(String branchId) => _clients
+      .where('branchId', isEqualTo: branchId)
+      .snapshots()
+      .map((s) => _sorted(s.docs.map(Client.fromDoc)));
 
   @override
-  Stream<List<Client>> watchAllClients() => _clients.snapshots().map(_sorted);
+  Stream<List<Client>> watchAllClients() =>
+      _clients.snapshots().map((s) => _sorted(s.docs.map(Client.fromDoc)));
 
   @override
   Stream<Client?> watchClient(String clientId) =>
@@ -59,7 +72,8 @@ class ClientsRepositoryImpl implements ClientsRepository {
   @override
   Future<List<Client>> fetchClients({String? branchId}) async {
     final q = branchId == null ? _clients : _clients.where('branchId', isEqualTo: branchId);
-    return _sorted(await q.get());
+    final s = await q.get();
+    return _sorted(s.docs.map(Client.fromDoc));
   }
 
   @override
@@ -91,14 +105,32 @@ class ClientsRepositoryImpl implements ClientsRepository {
           });
         }
 
+        final isActive = draft.packageSessions > 0;
+        final initialPlan = CoachSubscription(
+          trainerId: draft.trainerId,
+          trainerName: draft.trainerName,
+          branchId: draft.branchId,
+          subscriptionStatus: isActive
+              ? SubscriptionStatus.active
+              : SubscriptionStatus.pendingActivation,
+          trainingType: draft.trainingType,
+          packageSessions: draft.packageSessions,
+          remainingSessions: draft.remainingSessions,
+          packagePrice: draft.packagePrice,
+          discountPct: draft.discountPct,
+          paidAmount: draft.paidAmount,
+          paymentMethod: draft.paymentMethod,
+          activatedAt: isActive ? DateTime.now() : null,
+        );
+
         await ref.set({
           ...draft.toProfileMap(),
           'phone': phone,
           'bmi': BodyMath.bmi(weightKg: draft.weightKg, heightCm: draft.heightCm),
           'authUid': authUid,
-          'subscriptionStatus': draft.packageSessions > 0
-              ? SubscriptionStatus.active.key
-              : SubscriptionStatus.pendingActivation.key,
+          'trainerIds': [if (draft.trainerId.isNotEmpty) draft.trainerId],
+          'coachPlans': {if (draft.trainerId.isNotEmpty) draft.trainerId: initialPlan.toMap()},
+          'subscriptionStatus': initialPlan.subscriptionStatus.key,
           'packageSessions': draft.packageSessions,
           'remainingSessions': draft.remainingSessions,
           'packagePrice': draft.packagePrice,
@@ -150,6 +182,7 @@ class ClientsRepositoryImpl implements ClientsRepository {
       ...client.toProfileMap(),
       'phone': PhoneX.normalize(client.phone),
       'bmi': BodyMath.bmi(weightKg: client.weightKg, heightCm: client.heightCm),
+      if (client.trainerId.isNotEmpty) 'trainerIds': FieldValue.arrayUnion([client.trainerId]),
       'updatedAt': FieldValue.serverTimestamp(),
     });
     if (client.authUid != null) {
@@ -171,6 +204,8 @@ class ClientsRepositoryImpl implements ClientsRepository {
     required double packagePrice,
     required int discountPct,
     required PaymentMethod paymentMethod,
+    String? trainerId,
+    String? trainerName,
   }) => guard(() async {
     if (discountPct == 15 && !actor.discount15Unlocked && !actor.role.isDirector) {
       throw Exception('15% discount is locked. Request Director approval first.');
@@ -178,53 +213,93 @@ class ClientsRepositoryImpl implements ClientsRepository {
     if (!paymentMethod.isAvailable) {
       throw Exception('${paymentMethod.label} is currently unavailable.');
     }
+    final tid = trainerId ?? (actor.role.isTrainer ? actor.uid : client.trainerId);
+    final tName =
+        trainerName ?? (actor.role.isTrainer ? actor.name : (client.trainerName ?? actor.name));
     final paidAmount = GymAppConfig.discounted(packagePrice, discountPct);
-    final newRemaining = client.remainingSessions + packageSessions;
+    final existingPlan = client.planFor(tid);
+    final newRemaining = (existingPlan?.remainingSessions ?? 0) + packageSessions;
+    final syncPrimary = tid == client.trainerId || client.trainerId.isEmpty;
+
+    final plan = CoachSubscription(
+      trainerId: tid,
+      trainerName: tName,
+      branchId: client.branchId,
+      subscriptionStatus: SubscriptionStatus.active,
+      trainingType: trainingType,
+      packageSessions: packageSessions,
+      remainingSessions: newRemaining,
+      packagePrice: packagePrice,
+      discountPct: discountPct,
+      paidAmount: paidAmount,
+      paymentMethod: paymentMethod.key,
+      activatedAt: DateTime.now(),
+    );
 
     await _clients.doc(client.id).update({
-      'subscriptionStatus': SubscriptionStatus.active.key,
-      'trainingType': trainingType.key,
-      'packageSessions': packageSessions,
-      'remainingSessions': newRemaining,
-      'packagePrice': packagePrice,
-      'discountPct': discountPct,
-      'paidAmount': paidAmount,
-      'paymentMethod': paymentMethod.key,
-      'activatedAt': FieldValue.serverTimestamp(),
+      'trainerIds': FieldValue.arrayUnion([tid]),
+      'coachPlans.$tid': plan.toMap(),
+      if (syncPrimary) ...{
+        'trainerId': tid,
+        'trainerName': tName,
+        'subscriptionStatus': SubscriptionStatus.active.key,
+        'trainingType': trainingType.key,
+        'packageSessions': packageSessions,
+        'remainingSessions': newRemaining,
+        'packagePrice': packagePrice,
+        'discountPct': discountPct,
+        'paidAmount': paidAmount,
+        'paymentMethod': paymentMethod.key,
+        'activatedAt': FieldValue.serverTimestamp(),
+      },
       'updatedAt': FieldValue.serverTimestamp(),
     });
 
     await _targets.recordRevenue(
       branchId: client.branchId,
-      trainerId: client.trainerId,
-      trainerName: client.trainerName ?? actor.name,
+      trainerId: tid,
+      trainerName: tName,
       amount: paidAmount,
     );
   });
 
   @override
-  Future<Result<void>> confirmSessionCheckIn(Client client, AppUser actor) => guard(() async {
-    if (!client.subscriptionStatus.isActive) {
-      throw Exception('Member subscription is not active.');
-    }
-    if (client.packageSessions > 0 && client.remainingSessions <= 0) {
-      throw Exception('No remaining sessions in this package.');
-    }
-    final ref = _clients.doc(client.id);
-    await _db.runTransaction((tx) async {
-      final snap = await tx.get(ref);
-      final latest = Client.fromDoc(snap);
-      final nextRemaining = (latest.remainingSessions - 1).clamp(0, 999);
-      tx.update(ref, {
-        if (latest.packageSessions > 0) 'remainingSessions': nextRemaining,
-        if (latest.packageSessions > 0 && nextRemaining == 0)
-          'subscriptionStatus': SubscriptionStatus.expired.key,
-        'sessionsCompleted': FieldValue.increment(1),
-        'xp': FieldValue.increment(Client.xpPerSession),
-        'updatedAt': FieldValue.serverTimestamp(),
+  Future<Result<void>> confirmSessionCheckIn(Client client, AppUser actor, {String? trainerId}) =>
+      guard(() async {
+        final tid = trainerId ?? (actor.role.isTrainer ? actor.uid : client.trainerId);
+        final ref = _clients.doc(client.id);
+        await _db.runTransaction((tx) async {
+          final snap = await tx.get(ref);
+          final latest = Client.fromDoc(snap);
+          final plan = latest.planFor(tid);
+          final status = plan?.subscriptionStatus ?? latest.subscriptionStatus;
+          final pkg = plan?.packageSessions ?? latest.packageSessions;
+          final rem = plan?.remainingSessions ?? latest.remainingSessions;
+
+          if (!status.isActive) {
+            throw Exception('Member subscription with this coach is not active.');
+          }
+          if (pkg > 0 && rem <= 0) {
+            throw Exception('No remaining sessions in this package.');
+          }
+
+          final nextRem = (rem - 1).clamp(0, 999);
+          final expired = pkg > 0 && nextRem == 0;
+          final syncPrimary = tid == latest.trainerId;
+
+          tx.update(ref, {
+            if (latest.coachPlans.containsKey(tid) && pkg > 0)
+              'coachPlans.$tid.remainingSessions': nextRem,
+            if (latest.coachPlans.containsKey(tid) && expired)
+              'coachPlans.$tid.subscriptionStatus': SubscriptionStatus.expired.key,
+            if (syncPrimary && pkg > 0) 'remainingSessions': nextRem,
+            if (syncPrimary && expired) 'subscriptionStatus': SubscriptionStatus.expired.key,
+            'sessionsCompleted': FieldValue.increment(1),
+            'xp': FieldValue.increment(Client.xpPerSession),
+            'updatedAt': FieldValue.serverTimestamp(),
+          });
+        });
       });
-    });
-  });
 
   // ── Metrics ─────────────────────────────────────────────────────
 

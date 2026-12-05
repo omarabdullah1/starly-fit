@@ -17,7 +17,7 @@ abstract final class RequestPolicy {
     return switch (r.status) {
       RequestStatus.pendingTrainer =>
         u.uid == r.trainerId ||
-            (r.type == RequestType.subscriptionRenewal &&
+            ((r.type == RequestType.subscriptionRenewal || r.type == RequestType.coachJoin) &&
                 r.paymentMethod == 'instapay' &&
                 u.role.isDirector),
       RequestStatus.pendingMember => u.uid == r.createdById,
@@ -37,9 +37,10 @@ abstract final class RequestPolicy {
     };
   }
 
-  /// Only the Fitness Director may reject an InstaPay renewal and convert it to Cash.
+  /// Only the Fitness Director may reject an InstaPay payment and convert it to Cash.
   static bool canConvertInstaPayToCash(AppRequest r, AppUser u) =>
-      r.type == RequestType.subscriptionRenewal &&
+      (r.type == RequestType.subscriptionRenewal ||
+          (r.type == RequestType.coachJoin && r.coachAccepted)) &&
       r.status == RequestStatus.pendingTrainer &&
       r.paymentMethod == 'instapay' &&
       u.role.isDirector;
@@ -56,6 +57,15 @@ abstract final class RequestPolicy {
         RequestStatus.pendingCover =>
           approve ? RequestStatus.pendingManager : RequestStatus.pendingTrainer,
         RequestStatus.pendingManager => approve ? RequestStatus.approved : RequestStatus.rejected,
+        _ => r.status,
+      };
+    }
+    if (r.type == RequestType.coachJoin) {
+      if (!approve) return RequestStatus.rejected;
+      return switch (r.status) {
+        RequestStatus.pendingTrainer =>
+          r.coachAccepted ? RequestStatus.approved : RequestStatus.pendingMember,
+        RequestStatus.pendingMember => RequestStatus.pendingTrainer,
         _ => r.status,
       };
     }
@@ -84,6 +94,9 @@ abstract final class RequestPolicy {
     if (r.type == RequestType.offDayBooking) {
       return ['Requested', 'Trainer', if (r.joinsGroup) 'Member', 'Cover', 'Manager', 'Booked'];
     }
+    if (r.type == RequestType.coachJoin) {
+      return ['Requested', 'Accepted', 'Payment', 'Active'];
+    }
     if (r.type == RequestType.subscriptionRenewal) {
       return ['Requested', 'Trainer', 'Active'];
     }
@@ -106,6 +119,14 @@ abstract final class RequestPolicy {
   static int stageIndex(AppRequest r) {
     final s = stages(r);
     int at(String label) => s.indexOf(label);
+    if (r.type == RequestType.coachJoin) {
+      return switch (r.status) {
+        RequestStatus.pendingTrainer => r.coachAccepted ? at('Payment') : at('Accepted'),
+        RequestStatus.pendingMember => at('Payment'),
+        RequestStatus.approved => s.length - 1,
+        _ => -1,
+      };
+    }
     return switch (r.status) {
       RequestStatus.pendingTrainer => at('Trainer'),
       RequestStatus.pendingMember => at('Member'),

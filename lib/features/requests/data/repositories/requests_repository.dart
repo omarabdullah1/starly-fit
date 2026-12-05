@@ -31,6 +31,23 @@ abstract interface class RequestsRepository {
     AppUser? breakApprover,
   });
 
+  /// Member scans a coach's QR code while signed in and requests to join them.
+  Future<Result<void>> createCoachJoinRequest({
+    required AppUser trainer,
+    required Client client,
+    required AppUser actor,
+    required TrainingType trainingType,
+    String? note,
+  });
+
+  /// Member selects payment method on an accepted coach-join request.
+  Future<Result<void>> submitJoinPayment({
+    required AppRequest request,
+    required AppUser actor,
+    required PaymentMethod paymentMethod,
+    Uint8List? receiptBytes,
+  });
+
   /// Member requests subscription renewal (Cash or InstaPay with screenshot).
   Future<Result<void>> createRenewalRequest({
     required Client client,
@@ -38,6 +55,8 @@ abstract interface class RequestsRepository {
     required int packageSessions,
     required double packagePrice,
     required PaymentMethod paymentMethod,
+    String? trainerId,
+    String? trainerName,
     Uint8List? receiptBytes,
     String? note,
   });
@@ -68,12 +87,16 @@ abstract interface class RequestsRepository {
     required String reason,
   });
 
-  /// Approves / rejects the current stage (for renewals, trainer may pass [discountPct]).
+  /// Approves / rejects the current stage.
+  /// For renewals, trainer may pass [discountPct].
+  /// For coach-join acceptance, trainer passes [packageSessions], [packagePrice], [discountPct].
   Future<Result<void>> decide({
     required AppRequest request,
     required AppUser actor,
     required bool approve,
     AppUser? coverTrainer,
+    int? packageSessions,
+    double? packagePrice,
     int? discountPct,
     String? note,
   });

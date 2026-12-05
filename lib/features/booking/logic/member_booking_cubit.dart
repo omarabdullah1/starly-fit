@@ -1,9 +1,11 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/utils/date_x.dart';
 import '../../../core/utils/result.dart';
+import '../../../core/utils/stream_x.dart';
 import '../../../core/utils/view_status.dart';
 import '../../auth/data/models/app_user.dart';
 import '../../clients/data/models/client.dart';
@@ -16,7 +18,7 @@ import '../data/models/training_session.dart';
 import '../data/repositories/booking_repository.dart';
 import 'member_booking_state.dart';
 
-/// Member calendar: the assigned trainer's next 14 days as hour slots.
+/// Member calendar: subscribed coach's next 14 days as hour slots.
 class MemberBookingCubit extends Cubit<MemberBookingState> {
   MemberBookingCubit({
     required BookingRepository booking,
@@ -42,9 +44,13 @@ class MemberBookingCubit extends Cubit<MemberBookingState> {
     }
     _subs.add(
       clients.watchClient(clientId).listen((c) {
-        final trainerChanged = c?.trainerId != state.client?.trainerId;
+        final oldIds = state.client?.allTrainerIds ?? const <String>[];
+        final newIds = c?.allTrainerIds ?? const <String>[];
+        final trainersChanged = !listEquals(oldIds, newIds);
         emit(state.copyWith(client: c));
-        if (c != null && trainerChanged) _watchTrainer(c.trainerId);
+        if (c != null && (trainersChanged || _trainersSub == null)) {
+          _watchTrainers(newIds);
+        }
       }, onError: _onError),
     );
     // Spots the member holds with any trainer (incl. off-day covers).
@@ -76,25 +82,63 @@ class MemberBookingCubit extends Cubit<MemberBookingState> {
   final TeamRepository _team;
   final AppUser _member;
   final _subs = <StreamSubscription<dynamic>>[];
-  StreamSubscription<dynamic>? _trainerSub;
+  StreamSubscription<dynamic>? _trainersSub;
   StreamSubscription<dynamic>? _sessionsSub;
+  String? _activeTrainerId;
 
   void _onError(Object e) =>
       emit(state.copyWith(status: ViewStatus.failure, error: readableError(e)));
 
-  void _watchTrainer(String trainerId) {
-    _trainerSub?.cancel();
-    _sessionsSub?.cancel();
-    _trainerSub = _team.watchUser(trainerId).listen((t) {
-      emit(state.copyWith(trainer: t));
-      _replan();
+  void _watchTrainers(List<String> ids) {
+    _trainersSub?.cancel();
+    if (ids.isEmpty) {
+      _sessionsSub?.cancel();
+      _activeTrainerId = null;
+      emit(
+        state.copyWith(
+          status: ViewStatus.ready,
+          trainers: const [],
+          trainer: null,
+          sessions: const [],
+          slots: const [],
+        ),
+      );
+      return;
+    }
+    _trainersSub = StreamX.combineAll<AppUser>([
+      for (final id in ids)
+        _team.watchUser(id).map((t) => t == null ? const <AppUser>[] : <AppUser>[t]),
+    ]).listen((lists) {
+      final resolved = lists.expand((l) => l).toList();
+      final selectedId = resolved.any((t) => t.uid == _activeTrainerId)
+          ? _activeTrainerId
+          : resolved.firstOrNull?.uid;
+      final selected = resolved.where((t) => t.uid == selectedId).firstOrNull;
+      emit(state.copyWith(trainers: resolved, trainer: selected, status: ViewStatus.ready));
+      if (selected != null && selected.uid != _activeTrainerId) {
+        _watchTrainerSessions(selected.uid);
+      } else {
+        _replan();
+      }
     }, onError: _onError);
+  }
+
+  void _watchTrainerSessions(String trainerId) {
+    _activeTrainerId = trainerId;
+    _sessionsSub?.cancel();
     _sessionsSub = _booking
         .watchTrainerRange(trainerId, DateX.dayKey(state.days.first), DateX.dayKey(state.days.last))
         .listen((s) {
           emit(state.copyWith(sessions: s));
           _replan();
         }, onError: _onError);
+  }
+
+  void selectTrainer(String trainerId) {
+    final target = state.trainers.where((t) => t.uid == trainerId).firstOrNull;
+    if (target == null || target.uid == _activeTrainerId) return;
+    emit(state.copyWith(trainer: target, sessions: const []));
+    _watchTrainerSessions(target.uid);
   }
 
   void _replan() {
@@ -181,7 +225,7 @@ class MemberBookingCubit extends Cubit<MemberBookingState> {
 
   @override
   Future<void> close() async {
-    await _trainerSub?.cancel();
+    await _trainersSub?.cancel();
     await _sessionsSub?.cancel();
     for (final s in _subs) {
       await s.cancel();

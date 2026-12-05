@@ -152,12 +152,106 @@ class RequestsRepositoryImpl implements RequestsRepository {
   });
 
   @override
+  Future<Result<void>> createCoachJoinRequest({
+    required AppUser trainer,
+    required Client client,
+    required AppUser actor,
+    required TrainingType trainingType,
+    String? note,
+  }) => guard(() async {
+    final existing = await _requests
+        .where('createdById', isEqualTo: actor.uid)
+        .where('trainerId', isEqualTo: trainer.uid)
+        .get();
+    final hasPending = existing.docs
+        .map(AppRequest.fromDoc)
+        .any((r) => r.type == RequestType.coachJoin && r.status.isPending);
+    if (hasPending) {
+      throw Exception('You already have a pending join request with ${trainer.name}.');
+    }
+
+    final existingPlan = client.planFor(trainer.uid);
+    if (existingPlan != null &&
+        existingPlan.subscriptionStatus == SubscriptionStatus.active &&
+        existingPlan.remainingSessions > 0) {
+      throw Exception('You already have an active plan with ${trainer.name}.');
+    }
+
+    final request = AppRequest(
+      id: '',
+      type: RequestType.coachJoin,
+      status: RequestStatus.pendingTrainer,
+      branchId: trainer.branchId ?? client.branchId,
+      createdById: actor.uid,
+      createdByName: client.name,
+      createdByRole: actor.role.key,
+      createdAt: DateTime.now(),
+      trainerId: trainer.uid,
+      trainerName: trainer.name,
+      clientId: client.id,
+      clientName: client.name,
+      sessionType: trainingType.key,
+      coachAccepted: false,
+      reason: note,
+      history: [_event(actor, 'Requested to join ${trainer.name}', note)],
+      participantIds: [actor.uid, trainer.uid],
+    );
+    await _requests.add(request.toMap());
+  });
+
+  @override
+  Future<Result<void>> submitJoinPayment({
+    required AppRequest request,
+    required AppUser actor,
+    required PaymentMethod paymentMethod,
+    Uint8List? receiptBytes,
+  }) => guard(() async {
+    if (request.type != RequestType.coachJoin ||
+        request.status != RequestStatus.pendingMember ||
+        !request.coachAccepted) {
+      throw Exception('This join request is not awaiting payment selection.');
+    }
+    if (request.createdById != actor.uid) {
+      throw Exception('Only the member can select the payment method.');
+    }
+    if (!paymentMethod.isAvailable) {
+      throw Exception('${paymentMethod.label} is unavailable right now.');
+    }
+    if (paymentMethod == PaymentMethod.instapay && receiptBytes == null) {
+      throw Exception('Please upload your InstaPay transfer screenshot.');
+    }
+
+    String? receiptUrl;
+    if (paymentMethod == PaymentMethod.instapay && receiptBytes != null) {
+      final ts = DateTime.now().millisecondsSinceEpoch;
+      final storageRef = _storage.ref('renewal_receipts/${request.clientId ?? actor.uid}/$ts.jpg');
+      await storageRef.putData(receiptBytes, SettableMetadata(contentType: 'image/jpeg'));
+      receiptUrl = await storageRef.getDownloadURL();
+    }
+
+    await _requests.doc(request.id).update(
+      _update(
+        actor,
+        RequestStatus.pendingTrainer,
+        'Selected ${paymentMethod.label} payment',
+        null,
+        extra: {
+          'paymentMethod': paymentMethod.key,
+          'receiptUrl': ?receiptUrl,
+        },
+      ),
+    );
+  });
+
+  @override
   Future<Result<void>> createRenewalRequest({
     required Client client,
     required AppUser actor,
     required int packageSessions,
     required double packagePrice,
     required PaymentMethod paymentMethod,
+    String? trainerId,
+    String? trainerName,
     Uint8List? receiptBytes,
     String? note,
   }) => guard(() async {
@@ -167,6 +261,14 @@ class RequestsRepositoryImpl implements RequestsRepository {
     if (paymentMethod == PaymentMethod.instapay && receiptBytes == null) {
       throw Exception('Please upload your InstaPay transfer screenshot.');
     }
+
+    final targetTrainerId = (trainerId ?? client.trainerId).trim();
+    if (targetTrainerId.isEmpty) {
+      throw Exception('Pick a coach to renew with.');
+    }
+    final existingPlan = client.planFor(targetTrainerId);
+    final targetTrainerName = trainerName ?? existingPlan?.trainerName ?? client.trainerName;
+    final targetTrainingType = existingPlan?.trainingType ?? client.trainingType;
 
     String? receiptUrl;
     if (paymentMethod == PaymentMethod.instapay && receiptBytes != null) {
@@ -185,11 +287,11 @@ class RequestsRepositoryImpl implements RequestsRepository {
       createdByName: client.name,
       createdByRole: actor.role.key,
       createdAt: DateTime.now(),
-      trainerId: client.trainerId,
-      trainerName: client.trainerName,
+      trainerId: targetTrainerId,
+      trainerName: targetTrainerName,
       clientId: client.id,
       clientName: client.name,
-      sessionType: client.trainingType.key,
+      sessionType: targetTrainingType.key,
       packageSessions: packageSessions,
       packagePrice: packagePrice,
       discountPct: 0,
@@ -198,7 +300,7 @@ class RequestsRepositoryImpl implements RequestsRepository {
       receiptUrl: receiptUrl,
       reason: note,
       history: [_event(actor, 'Requested renewal (${paymentMethod.label})', note)],
-      participantIds: [actor.uid, client.trainerId],
+      participantIds: [actor.uid, targetTrainerId],
     );
     await _requests.add(request.toMap());
   });
@@ -317,6 +419,8 @@ class RequestsRepositoryImpl implements RequestsRepository {
     required AppUser actor,
     required bool approve,
     AppUser? coverTrainer,
+    int? packageSessions,
+    double? packagePrice,
     int? discountPct,
     String? note,
   }) => guard(() async {
@@ -325,6 +429,18 @@ class RequestsRepositoryImpl implements RequestsRepository {
     }
     if (request.type == RequestType.offDayBooking) {
       await _decideOffDay(request, actor, approve, coverTrainer, note);
+      return;
+    }
+    if (request.type == RequestType.coachJoin) {
+      await _decideCoachJoin(
+        request,
+        actor,
+        approve,
+        packageSessions: packageSessions ?? request.packageSessions,
+        packagePrice: packagePrice ?? request.packagePrice,
+        discountPct: discountPct ?? request.discountPct,
+        note: note,
+      );
       return;
     }
     if (request.type == RequestType.subscriptionRenewal) {
@@ -389,6 +505,132 @@ class RequestsRepositoryImpl implements RequestsRepository {
     );
   });
 
+  Future<void> _decideCoachJoin(
+    AppRequest r,
+    AppUser actor,
+    bool approve, {
+    int? packageSessions,
+    double? packagePrice,
+    required int discountPct,
+    String? note,
+  }) async {
+    final ref = _requests.doc(r.id);
+    if (!approve) {
+      await ref.update(
+        _update(
+          actor,
+          RequestStatus.rejected,
+          'Rejected',
+          note,
+          rejectReason: note ?? (r.coachAccepted ? 'Payment declined.' : 'Join request declined.'),
+        ),
+      );
+      return;
+    }
+
+    if (discountPct == 15 && !actor.discount15Unlocked && !actor.role.isDirector) {
+      throw Exception('15% discount is locked. Ask the Director to unlock it first.');
+    }
+
+    if (!r.coachAccepted) {
+      // Stage 1: Coach accepts member and assigns package + discount; member selects payment next.
+      final sessions = packageSessions ?? 0;
+      final basePrice = packagePrice ?? 0;
+      if (sessions <= 0 || basePrice <= 0) {
+        throw Exception('Select a session package before accepting.');
+      }
+      final finalAmount = GymAppConfig.discounted(basePrice, discountPct);
+      await ref.update(
+        _update(
+          actor,
+          RequestStatus.pendingMember,
+          'Accepted ($sessions sessions${discountPct > 0 ? ' · -$discountPct%' : ''})',
+          note,
+          extra: {
+            'coachAccepted': true,
+            'packageSessions': sessions,
+            'packagePrice': basePrice,
+            'discountPct': discountPct,
+            'finalAmount': finalAmount,
+          },
+        ),
+      );
+      return;
+    }
+
+    // Stage 2: Member has submitted payment method; coach confirms & activates plan.
+    final sessions = packageSessions ?? r.packageSessions ?? 0;
+    final basePrice = packagePrice ?? r.packagePrice ?? 0;
+    final finalAmount = GymAppConfig.discounted(basePrice, discountPct);
+    final tid = r.trainerId ?? actor.uid;
+    final tname = r.trainerName ?? actor.name;
+    final paymentKey = r.paymentMethod ?? PaymentMethod.cash.key;
+    final clientRef = _db.collection(FirestorePaths.clients).doc(r.clientId!);
+
+    await _db.runTransaction((tx) async {
+      final cSnap = await tx.get(clientRef);
+      final client = Client.fromDoc(cSnap);
+      final existingPlan = client.planFor(tid);
+      final trainingType = TrainingType.fromKey(r.sessionType);
+      final newRemaining = (existingPlan?.remainingSessions ?? 0) + sessions;
+      final isPrimary =
+          client.trainerId.isEmpty ||
+          client.trainerId == tid ||
+          client.subscriptionStatus != SubscriptionStatus.active;
+
+      final planMap = {
+        'trainerId': tid,
+        'trainerName': tname,
+        'branchId': r.branchId,
+        'subscriptionStatus': SubscriptionStatus.active.key,
+        'trainingType': trainingType.key,
+        'packageSessions': sessions,
+        'remainingSessions': newRemaining,
+        'packagePrice': basePrice,
+        'discountPct': discountPct,
+        'paidAmount': finalAmount,
+        'paymentMethod': paymentKey,
+        'activatedAt': FieldValue.serverTimestamp(),
+      };
+
+      tx.update(clientRef, {
+        'trainerIds': FieldValue.arrayUnion([tid]),
+        'coachPlans.$tid': planMap,
+        if (isPrimary) ...{
+          'trainerId': tid,
+          'trainerName': tname,
+          'trainingType': trainingType.key,
+          'subscriptionStatus': SubscriptionStatus.active.key,
+          'packageSessions': sessions,
+          'remainingSessions': newRemaining,
+          'packagePrice': basePrice,
+          'discountPct': discountPct,
+          'paidAmount': finalAmount,
+          'paymentMethod': paymentKey,
+          'activatedAt': FieldValue.serverTimestamp(),
+        },
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+      tx.update(
+        ref,
+        _update(
+          actor,
+          RequestStatus.approved,
+          'Confirmed payment${discountPct > 0 ? ' (-$discountPct%)' : ''}',
+          note,
+          extra: {'discountPct': discountPct, 'finalAmount': finalAmount},
+        ),
+      );
+    });
+
+    await _targets.recordRevenue(
+      branchId: r.branchId,
+      trainerId: tid,
+      trainerName: tname,
+      amount: finalAmount,
+    );
+  }
+
   Future<void> _decideRenewal(
     AppRequest r,
     AppUser actor,
@@ -417,20 +659,47 @@ class RequestsRepositoryImpl implements RequestsRepository {
     final basePrice = r.packagePrice ?? 0;
     final finalAmount = GymAppConfig.discounted(basePrice, discountPct);
     final sessions = r.packageSessions ?? 0;
+    final tid = r.trainerId ?? actor.uid;
+    final tname = r.trainerName ?? actor.name;
+    final paymentKey = r.paymentMethod ?? PaymentMethod.cash.key;
 
     final clientRef = _db.collection(FirestorePaths.clients).doc(r.clientId!);
     await _db.runTransaction((tx) async {
       final cSnap = await tx.get(clientRef);
       final client = Client.fromDoc(cSnap);
-      tx.update(clientRef, {
+      final existingPlan = client.planFor(tid);
+      final newRemaining = (existingPlan?.remainingSessions ?? 0) + sessions;
+      final trainingType = existingPlan?.trainingType ?? TrainingType.fromKey(r.sessionType);
+      final isPrimary = client.trainerId.isEmpty || client.trainerId == tid;
+
+      final planMap = {
+        'trainerId': tid,
+        'trainerName': tname,
+        'branchId': r.branchId,
         'subscriptionStatus': SubscriptionStatus.active.key,
+        'trainingType': trainingType.key,
         'packageSessions': sessions,
-        'remainingSessions': client.remainingSessions + sessions,
+        'remainingSessions': newRemaining,
         'packagePrice': basePrice,
         'discountPct': discountPct,
         'paidAmount': finalAmount,
-        'paymentMethod': r.paymentMethod ?? PaymentMethod.cash.key,
+        'paymentMethod': paymentKey,
         'activatedAt': FieldValue.serverTimestamp(),
+      };
+
+      tx.update(clientRef, {
+        'trainerIds': FieldValue.arrayUnion([tid]),
+        'coachPlans.$tid': planMap,
+        if (isPrimary) ...{
+          'subscriptionStatus': SubscriptionStatus.active.key,
+          'packageSessions': sessions,
+          'remainingSessions': newRemaining,
+          'packagePrice': basePrice,
+          'discountPct': discountPct,
+          'paidAmount': finalAmount,
+          'paymentMethod': paymentKey,
+          'activatedAt': FieldValue.serverTimestamp(),
+        },
         'updatedAt': FieldValue.serverTimestamp(),
       });
       tx.update(
@@ -447,8 +716,8 @@ class RequestsRepositoryImpl implements RequestsRepository {
 
     await _targets.recordRevenue(
       branchId: r.branchId,
-      trainerId: r.trainerId ?? actor.uid,
-      trainerName: r.trainerName ?? actor.name,
+      trainerId: tid,
+      trainerName: tname,
       amount: finalAmount,
     );
   }
@@ -463,20 +732,44 @@ class RequestsRepositoryImpl implements RequestsRepository {
     final cSnap = await clientRef.get();
     final batch = _db.batch();
     batch.update(ref, update);
-    batch.update(clientRef, {
+
+    final clientUpdate = <String, dynamic>{
       'hasTransferRequest': false,
       'pendingTransferReason': FieldValue.delete(),
-      if (approve) 'trainerId': r.toTrainerId,
-      if (approve) 'trainerName': r.toTrainerName,
-    });
-    if (approve && cSnap.exists) {
+    };
+    if (approve && cSnap.exists && r.toTrainerId != null) {
+      final client = Client.fromDoc(cSnap);
+      final fromId = r.trainerId ?? client.trainerId;
+      final toId = r.toTrainerId!;
+      final toName = r.toTrainerName ?? '';
+      final fromPlan = client.planFor(fromId);
+      final updatedIds = {
+        ...client.allTrainerIds.where((id) => id != fromId),
+        toId,
+      }.toList();
+
+      clientUpdate['trainerIds'] = updatedIds;
+      if (client.trainerId == fromId || client.trainerId.isEmpty) {
+        clientUpdate['trainerId'] = toId;
+        clientUpdate['trainerName'] = toName;
+      }
+      if (fromPlan != null) {
+        clientUpdate['coachPlans.$toId'] = {
+          ...fromPlan.toMap(),
+          'trainerId': toId,
+          'trainerName': toName,
+        };
+        if (fromId.isNotEmpty && fromId != toId) {
+          clientUpdate['coachPlans.$fromId'] = FieldValue.delete();
+        }
+      }
+
       final authUid = FsX.strOrNull(cSnap.data()?['authUid']);
-      if (authUid != null) {
-        batch.update(_db.collection(FirestorePaths.users).doc(authUid), {
-          'trainerId': r.toTrainerId,
-        });
+      if (authUid != null && (client.trainerId == fromId || client.trainerId.isEmpty)) {
+        batch.update(_db.collection(FirestorePaths.users).doc(authUid), {'trainerId': toId});
       }
     }
+    batch.update(clientRef, clientUpdate);
     await batch.commit();
   }
 

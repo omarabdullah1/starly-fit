@@ -46,14 +46,23 @@ class RequestCard extends StatefulWidget {
 class _RequestCardState extends State<RequestCard> {
   bool _expanded = false;
 
-  Color get _statusColor => switch (widget.request.status) {
-    RequestStatus.approved => AppColors.success,
-    RequestStatus.rejected => AppColors.danger,
-    RequestStatus.cancelled => AppColors.textHint,
-    _ => AppColors.warning,
-  };
+  Color get _statusColor {
+    final r = widget.request;
+    if (r.type == RequestType.coachJoin &&
+        r.status == RequestStatus.pendingMember &&
+        r.coachAccepted) {
+      return AppColors.success;
+    }
+    return switch (r.status) {
+      RequestStatus.approved => AppColors.success,
+      RequestStatus.rejected => AppColors.danger,
+      RequestStatus.cancelled => AppColors.textHint,
+      _ => AppColors.warning,
+    };
+  }
 
   IconData get _icon => switch (widget.request.type) {
+    RequestType.coachJoin => Icons.person_add_alt_1_rounded,
     RequestType.offDayBooking => Icons.event_repeat_rounded,
     RequestType.leave => Icons.beach_access_rounded,
     RequestType.transfer || RequestType.clientTransfer => Icons.swap_horiz_rounded,
@@ -70,10 +79,16 @@ class _RequestCardState extends State<RequestCard> {
         r.cancelReason != null;
     final isTransferReasonsFirst =
         r.type == RequestType.clientTransfer && r.reason != null && r.reason!.isNotEmpty;
+    final tapSelectsPayment =
+        widget.canAct &&
+        r.type == RequestType.coachJoin &&
+        r.status == RequestStatus.pendingMember &&
+        r.coachAccepted &&
+        widget.onApprove != null;
 
     return HudCard(
       highlighted: widget.canAct || widget.canConvertToCash,
-      onTap: () => setState(() => _expanded = !_expanded),
+      onTap: tapSelectsPayment ? widget.onApprove : () => setState(() => _expanded = !_expanded),
       padding: EdgeInsets.zero,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -122,7 +137,7 @@ class _RequestCardState extends State<RequestCard> {
                     ],
                   ),
                 ),
-                HudBadge(text: r.status.label, color: _statusColor),
+                HudBadge(text: r.statusBadgeLabel, color: _statusColor),
               ],
             ),
           ),
@@ -151,7 +166,7 @@ class _RequestCardState extends State<RequestCard> {
             ),
 
           // InstaPay receipt screenshot preview.
-          if (r.type == RequestType.subscriptionRenewal &&
+          if ((r.type == RequestType.subscriptionRenewal || r.type == RequestType.coachJoin) &&
               r.receiptUrl != null &&
               r.receiptUrl!.isNotEmpty)
             Padding(
@@ -198,8 +213,14 @@ class _RequestCardState extends State<RequestCard> {
                   SizedBox(width: 6.w),
                   Flexible(
                     child: Text(
-                      widget.canAct ? 'Waiting on you' : 'Waiting on: ${r.holderLabel}',
-                      style: AppTypography.label.copyWith(color: AppColors.warning),
+                      tapSelectsPayment
+                          ? 'Accepted by coach! Tap here to select payment method'
+                          : widget.canAct
+                          ? 'Waiting on you'
+                          : 'Waiting on: ${r.holderLabel}',
+                      style: AppTypography.label.copyWith(
+                        color: tapSelectsPayment ? AppColors.success : AppColors.warning,
+                      ),
                     ),
                   ),
                 ],

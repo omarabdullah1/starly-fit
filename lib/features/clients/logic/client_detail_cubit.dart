@@ -52,6 +52,8 @@ class ClientDetailCubit extends Cubit<ClientDetailState> {
     required double packagePrice,
     required int discountPct,
     required PaymentMethod paymentMethod,
+    String? trainerId,
+    String? trainerName,
   }) async {
     final client = state.client;
     if (client == null) return false;
@@ -64,6 +66,8 @@ class ClientDetailCubit extends Cubit<ClientDetailState> {
       packagePrice: packagePrice,
       discountPct: discountPct,
       paymentMethod: paymentMethod,
+      trainerId: trainerId,
+      trainerName: trainerName,
     );
     r.when(
       success: (_) => emit(
@@ -78,11 +82,11 @@ class ClientDetailCubit extends Cubit<ClientDetailState> {
     return r.isSuccess;
   }
 
-  Future<void> checkInSession(AppUser actor) async {
+  Future<void> checkInSession(AppUser actor, {String? trainerId}) async {
     final client = state.client;
     if (client == null) return;
     emit(state.copyWith(actionBusy: true, message: null));
-    final r = await _repository.confirmSessionCheckIn(client, actor);
+    final r = await _repository.confirmSessionCheckIn(client, actor, trainerId: trainerId);
     r.when(
       success: (_) => emit(
         state.copyWith(

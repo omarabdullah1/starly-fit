@@ -133,77 +133,67 @@ service cloud.firestore {
       return get(/databases/$(db)/documents/users/$(request.auth.uid)).data;
     }
 
-    function role() {
-      return me().role;
+    function isCrewData(u) {
+      return u.get('active', true) == true &&
+        u.role in ['trainer', 'assistant', 'fitness_manager', 'fitness_director'];
     }
 
-    function active() {
-      return me().get('active', true) == true;
+    function isRoleData(u, r) {
+      return u.get('active', true) == true && u.role == r;
     }
 
-    function isCrew() {
-      return hasProfile() && active() &&
-        role() in ['trainer', 'assistant', 'fitness_manager', 'fitness_director'];
-    }
-
-    function isTrainer()   { return isCrew() && role() == 'trainer'; }
-    function isAssistant() { return isCrew() && role() == 'assistant'; }
-    function isManager()   { return isCrew() && role() == 'fitness_manager'; }
-    function isDirector()  { return isCrew() && role() == 'fitness_director'; }
-    function isMember()    { return hasProfile() && active() && role() == 'client'; }
+    function isCrew()      { return hasProfile() && isCrewData(me()); }
+    function isTrainer()   { return hasProfile() && isRoleData(me(), 'trainer'); }
+    function isAssistant() { return hasProfile() && isRoleData(me(), 'assistant'); }
+    function isManager()   { return hasProfile() && isRoleData(me(), 'fitness_manager'); }
+    function isDirector()  { return hasProfile() && isRoleData(me(), 'fitness_director'); }
+    function isMember()    { return hasProfile() && isRoleData(me(), 'client'); }
 
     function myBranch() {
       return me().get('branchId', '');
     }
 
+    function sameBranchData(u, branchId) {
+      return u.get('active', true) == true && (
+        u.role == 'fitness_director' ||
+        (u.role in ['trainer', 'assistant', 'fitness_manager'] && u.get('branchId', '') == branchId)
+      );
+    }
+
     function sameBranch(branchId) {
-      return isDirector() || (isCrew() && myBranch() == branchId);
+      return hasProfile() && sameBranchData(me(), branchId);
+    }
+
+    function isMemberOfData(u, clientId) {
+      return u.get('active', true) == true &&
+        u.role == 'client' &&
+        u.get('clientId', '') == clientId;
     }
 
     function isMemberOf(clientId) {
-      return isMember() && me().get('clientId', '') == clientId;
+      return hasProfile() && isMemberOfData(me(), clientId);
     }
 
     function changed() {
       return request.resource.data.diff(resource.data).affectedKeys();
     }
 
-    // ── Generic Type & Bounds Helpers ──────────────────────────────
     function isValidStr(val, minLen, maxLen) {
       return val is string && val.size() >= minLen && val.size() <= maxLen;
     }
 
-    function isOptStr(data, field, maxLen) {
-      return !(field in data) || data[field] == null ||
-        (data[field] is string && data[field].size() <= maxLen);
-    }
-
-    function isOptNum(data, field, minVal, maxVal) {
-      return !(field in data) || data[field] == null ||
-        (data[field] is number && data[field] >= minVal && data[field] <= maxVal);
-    }
-
-    function isOptInt(data, field, minVal, maxVal) {
-      return !(field in data) || data[field] == null ||
-        (data[field] is int && data[field] >= minVal && data[field] <= maxVal);
-    }
-
-    function isOptBool(data, field) {
-      return !(field in data) || data[field] == null || data[field] is bool;
-    }
-
-    function isOptTs(data, field) {
-      return !(field in data) || data[field] == null || data[field] is timestamp;
-    }
-
-    function isOptList(data, field, maxSize) {
-      return !(field in data) || data[field] == null ||
-        (data[field] is list && data[field].size() <= maxSize);
-    }
-
-    function isOptMap(data, field, maxSize) {
-      return !(field in data) || data[field] == null ||
-        (data[field] is map && data[field].size() <= maxSize);
+    function canCrewCreateUser(u, data) {
+      return u.get('active', true) == true && (
+        u.role == 'fitness_director'
+        || (u.role == 'fitness_manager'
+            && 'branchId' in data
+            && data.branchId == u.get('branchId', '')
+            && data.role in ['trainer', 'assistant'])
+        || (u.role in ['trainer', 'assistant', 'fitness_manager']
+            && data.role == 'client'
+            && 'branchId' in data
+            && data.branchId == u.get('branchId', ''))
+      );
     }
 
     // ── Domain Validators ──────────────────────────────────────────
@@ -217,43 +207,32 @@ service cloud.firestore {
         && data.keys().hasAll(['role', 'name'])
         && data.role in ['client', 'trainer', 'assistant', 'fitness_manager', 'fitness_director']
         && isValidStr(data.name, 1, 120)
-        && isOptStr(data, 'email', 160)
-        && isOptStr(data, 'phone', 30)
-        && (!( 'gender' in data) || data.gender == null || data.gender in ['male', 'female'])
-        && isOptStr(data, 'branchId', 80)
-        && isOptStr(data, 'managerId', 80)
-        && isOptStr(data, 'clientId', 80)
-        && isOptStr(data, 'trainerId', 80)
-        && isOptBool(data, 'active')
-        && isOptMap(data, 'schedule', 10)
-        && isOptList(data, 'coverTrainerIds', 50)
-        && isOptList(data, 'offDates', 400)
-        && isOptInt(data, 'breakSplits', 1, 6)
-        && isOptInt(data, 'breakMinutesPerDay', 0, 240)
-        && isOptBool(data, 'discount15Unlocked')
-        && isOptMap(data, 'permissions', 10)
-        && isOptTs(data, 'createdAt');
+        && (!('active' in data) || data.active is bool)
+        && (!('discount15Unlocked' in data) || data.discount15Unlocked is bool)
+        && (!('gender' in data) || data.gender == null || data.gender in ['male', 'female'])
+        && (!('email' in data) || data.email == null || (data.email is string && data.email.size() <= 160))
+        && (!('phone' in data) || data.phone == null || (data.phone is string && data.phone.size() <= 30))
+        && (!('breakSplits' in data) || data.breakSplits == null || (data.breakSplits is int && data.breakSplits >= 1 && data.breakSplits <= 6))
+        && (!('breakMinutesPerDay' in data) || data.breakMinutesPerDay == null || (data.breakMinutesPerDay is int && data.breakMinutesPerDay >= 0 && data.breakMinutesPerDay <= 240))
+        && (!('coverTrainerIds' in data) || data.coverTrainerIds == null || (data.coverTrainerIds is list && data.coverTrainerIds.size() <= 50))
+        && (!('offDates' in data) || data.offDates == null || (data.offDates is list && data.offDates.size() <= 400));
     }
 
     function isValidBranch(data) {
       return data.keys().hasOnly(['name', 'address', 'managerId', 'managerName', 'createdAt'])
         && data.keys().hasAll(['name'])
         && isValidStr(data.name, 1, 120)
-        && isOptStr(data, 'address', 300)
-        && isOptStr(data, 'managerId', 80)
-        && isOptStr(data, 'managerName', 120)
-        && isOptTs(data, 'createdAt');
+        && (!('address' in data) || data.address == null || (data.address is string && data.address.size() <= 300));
     }
 
     function isValidSettings(data) {
       return data.keys().hasOnly([
           'instapayLink', 'instapayAccountName', 'oneToOnePrices', 'groupPrices', 'updatedAt'
         ])
-        && isOptStr(data, 'instapayLink', 500)
-        && isOptStr(data, 'instapayAccountName', 150)
-        && isOptMap(data, 'oneToOnePrices', 20)
-        && isOptMap(data, 'groupPrices', 20)
-        && isOptTs(data, 'updatedAt');
+        && (!('instapayLink' in data) || data.instapayLink == null || (data.instapayLink is string && data.instapayLink.size() <= 500))
+        && (!('instapayAccountName' in data) || data.instapayAccountName == null || (data.instapayAccountName is string && data.instapayAccountName.size() <= 150))
+        && (!('oneToOnePrices' in data) || data.oneToOnePrices == null || (data.oneToOnePrices is map && data.oneToOnePrices.size() <= 20))
+        && (!('groupPrices' in data) || data.groupPrices == null || (data.groupPrices is map && data.groupPrices.size() <= 20));
     }
 
     function isValidClient(data) {
@@ -270,37 +249,20 @@ service cloud.firestore {
         && isValidStr(data.name, 1, 120)
         && isValidStr(data.phone, 1, 30)
         && isValidStr(data.trainerId, 1, 80)
-        && isOptStr(data, 'trainerName', 120)
         && isValidStr(data.branchId, 0, 80)
-        && isOptInt(data, 'age', 1, 120)
-        && (!('gender' in data) || data.gender == null || data.gender in ['male', 'female'])
-        && isOptNum(data, 'heightCm', 30, 300)
-        && isOptNum(data, 'weightKg', 10, 500)
-        && isOptNum(data, 'bmi', 5, 150)
-        && isOptNum(data, 'bodyFatPct', 1, 80)
-        && isOptNum(data, 'muscleMassKg', 1, 200)
-        && (!('trainingType' in data) || data.trainingType == null || data.trainingType in ['one_to_one', 'group'])
-        && isOptStr(data, 'goal', 500)
-        && isOptStr(data, 'medicalNotes', 1000)
-        && isOptStr(data, 'authUid', 80)
         && data.subscriptionStatus in ['pending_activation', 'active', 'expired']
-        && isOptInt(data, 'packageSessions', 0, 1000)
-        && isOptInt(data, 'remainingSessions', 0, 1000)
-        && isOptNum(data, 'packagePrice', 0, 1000000)
-        && isOptInt(data, 'discountPct', 0, 100)
-        && isOptNum(data, 'paidAmount', 0, 1000000)
-        && isOptStr(data, 'paymentMethod', 30)
-        && isOptStr(data, 'qrToken', 120)
-        && isOptBool(data, 'hasTransferRequest')
-        && isOptStr(data, 'pendingTransferReason', 500)
-        && isOptTs(data, 'activatedAt')
-        && isOptInt(data, 'xp', 0, 100000000)
-        && isOptInt(data, 'sessionsCompleted', 0, 100000)
-        && isOptInt(data, 'metricsCount', 0, 100000)
-        && isOptTs(data, 'lastMetricAt')
-        && isOptStr(data, 'createdBy', 80)
-        && isOptTs(data, 'createdAt')
-        && isOptTs(data, 'updatedAt');
+        && (!('trainingType' in data) || data.trainingType == null || data.trainingType in ['one_to_one', 'group'])
+        && (!('packageSessions' in data) || data.packageSessions == null || (data.packageSessions is int && data.packageSessions >= 0 && data.packageSessions <= 1000))
+        && (!('remainingSessions' in data) || data.remainingSessions == null || (data.remainingSessions is int && data.remainingSessions >= 0 && data.remainingSessions <= 1000))
+        && (!('packagePrice' in data) || data.packagePrice == null || (data.packagePrice is number && data.packagePrice >= 0 && data.packagePrice <= 1000000))
+        && (!('discountPct' in data) || data.discountPct == null || (data.discountPct is int && data.discountPct >= 0 && data.discountPct <= 100))
+        && (!('paidAmount' in data) || data.paidAmount == null || (data.paidAmount is number && data.paidAmount >= 0 && data.paidAmount <= 1000000))
+        && (!('xp' in data) || data.xp == null || (data.xp is int && data.xp >= 0 && data.xp <= 100000000))
+        && (!('sessionsCompleted' in data) || data.sessionsCompleted == null || (data.sessionsCompleted is int && data.sessionsCompleted >= 0 && data.sessionsCompleted <= 100000))
+        && (!('metricsCount' in data) || data.metricsCount == null || (data.metricsCount is int && data.metricsCount >= 0 && data.metricsCount <= 100000))
+        && (!('goal' in data) || data.goal == null || (data.goal is string && data.goal.size() <= 500))
+        && (!('medicalNotes' in data) || data.medicalNotes == null || (data.medicalNotes is string && data.medicalNotes.size() <= 1000))
+        && (!('pendingTransferReason' in data) || data.pendingTransferReason == null || (data.pendingTransferReason is string && data.pendingTransferReason.size() <= 500));
     }
 
     function isValidMetric(data) {
@@ -312,25 +274,8 @@ service cloud.firestore {
         ])
         && data.keys().hasAll(['date'])
         && data.date is timestamp
-        && isOptNum(data, 'weightKg', 10, 500)
-        && isOptNum(data, 'heightCm', 30, 300)
-        && isOptNum(data, 'bmi', 5, 150)
-        && isOptNum(data, 'bodyFatPct', 1, 80)
-        && isOptNum(data, 'bodyFatKg', 0.5, 300)
-        && isOptNum(data, 'muscleMassKg', 1, 200)
-        && isOptNum(data, 'bodyWaterKg', 1, 200)
-        && isOptNum(data, 'proteinKg', 0.5, 100)
-        && isOptNum(data, 'mineralKg', 0.1, 50)
-        && isOptNum(data, 'visceralFat', 0, 50)
-        && isOptNum(data, 'bmr', 200, 10000)
-        && isOptNum(data, 'waistHipRatio', 0.3, 3.0)
-        && isOptNum(data, 'inbodyScore', 0, 150)
-        && isOptStr(data, 'notes', 1000)
-        && isOptStr(data, 'enteredBy', 80)
-        && isOptStr(data, 'enteredByName', 120)
-        && isOptStr(data, 'enteredByRole', 30)
-        && isOptStr(data, 'editedBy', 80)
-        && isOptTs(data, 'editedAt');
+        && (!('weightKg' in data) || data.weightKg == null || (data.weightKg is number && data.weightKg >= 10 && data.weightKg <= 500))
+        && (!('notes' in data) || data.notes == null || (data.notes is string && data.notes.size() <= 1000));
     }
 
     function isValidClientNote(data) {
@@ -341,9 +286,7 @@ service cloud.firestore {
         && isValidStr(data.text, 1, 2000)
         && isValidStr(data.authorId, 1, 80)
         && isValidStr(data.authorName, 1, 120)
-        && data.createdAt is timestamp
-        && isOptStr(data, 'sessionId', 120)
-        && isOptStr(data, 'sessionLabel', 120);
+        && data.createdAt is timestamp;
     }
 
     function isValidTarget(data) {
@@ -357,13 +300,10 @@ service cloud.firestore {
         && isValidStr(data.branchName, 1, 120)
         && data.year is int && data.year >= 2020 && data.year <= 2100
         && data.month is int && data.month >= 1 && data.month <= 12
-        && isOptNum(data, 'totalTarget', 0, 100000000)
-        && isOptMap(data, 'trainerTargets', 200)
-        && isOptMap(data, 'trainerAchieved', 200)
-        && isOptMap(data, 'trainerNames', 200)
-        && isOptStr(data, 'updatedById', 80)
-        && isOptStr(data, 'updatedByName', 120)
-        && isOptTs(data, 'updatedAt');
+        && (!('totalTarget' in data) || data.totalTarget == null || (data.totalTarget is number && data.totalTarget >= 0 && data.totalTarget <= 100000000))
+        && (!('trainerTargets' in data) || data.trainerTargets == null || (data.trainerTargets is map && data.trainerTargets.size() <= 200))
+        && (!('trainerAchieved' in data) || data.trainerAchieved == null || (data.trainerAchieved is map && data.trainerAchieved.size() <= 200))
+        && (!('trainerNames' in data) || data.trainerNames == null || (data.trainerNames is map && data.trainerNames.size() <= 200));
     }
 
     function isValidTrainerComment(data) {
@@ -394,23 +334,15 @@ service cloud.firestore {
         ])
         && data.keys().hasAll(['trainerId', 'branchId', 'dayKey', 'hour', 'type', 'status'])
         && isValidStr(data.trainerId, 1, 80)
-        && isOptStr(data, 'trainerName', 120)
         && isValidStr(data.branchId, 0, 80)
         && isValidStr(data.dayKey, 8, 20)
         && data.hour is int && data.hour >= 0 && data.hour <= 23
-        && isOptTs(data, 'startAt')
         && data.type in ['one_to_one', 'group']
-        && isOptInt(data, 'capacity', 1, 20)
-        && isOptList(data, 'clientIds', 20)
-        && isOptMap(data, 'clientNames', 20)
-        && isOptList(data, 'attendedIds', 20)
         && data.status in ['pending', 'booked', 'completed', 'cancelled']
-        && isOptStr(data, 'originalTrainerId', 80)
-        && isOptStr(data, 'requestId', 120)
-        && isOptList(data, 'pendingClientIds', 20)
-        && isOptTs(data, 'createdAt')
-        && isOptStr(data, 'createdBy', 80)
-        && isOptTs(data, 'completedAt');
+        && (!('capacity' in data) || data.capacity == null || (data.capacity is int && data.capacity >= 1 && data.capacity <= 20))
+        && (!('clientIds' in data) || data.clientIds == null || (data.clientIds is list && data.clientIds.size() <= 20))
+        && (!('attendedIds' in data) || data.attendedIds == null || (data.attendedIds is list && data.attendedIds.size() <= 20))
+        && (!('pendingClientIds' in data) || data.pendingClientIds == null || (data.pendingClientIds is list && data.pendingClientIds.size() <= 20));
     }
 
     function isValidRequest(data) {
@@ -445,45 +377,15 @@ service cloud.firestore {
         && isValidStr(data.createdByName, 1, 120)
         && isValidStr(data.createdByRole, 1, 30)
         && data.createdAt is timestamp
-        && isOptTs(data, 'updatedAt')
-        && isOptStr(data, 'trainerId', 80)
-        && isOptStr(data, 'trainerName', 120)
-        && isOptStr(data, 'clientId', 80)
-        && isOptStr(data, 'clientName', 120)
-        && isOptStr(data, 'dayKey', 20)
-        && isOptInt(data, 'hour', 0, 23)
-        && isOptStr(data, 'sessionType', 30)
-        && isOptStr(data, 'coverTrainerId', 80)
-        && isOptStr(data, 'coverTrainerName', 120)
-        && isOptStr(data, 'fromDay', 20)
-        && isOptStr(data, 'toDay', 20)
-        && isOptStr(data, 'reason', 1000)
-        && isOptStr(data, 'breakApproverId', 80)
-        && isOptStr(data, 'breakApproverName', 120)
-        && isOptStr(data, 'targetUserId', 80)
-        && isOptStr(data, 'targetUserName', 120)
-        && isOptStr(data, 'toBranchId', 80)
-        && isOptStr(data, 'toBranchName', 120)
-        && isOptStr(data, 'toTrainerId', 80)
-        && isOptStr(data, 'toTrainerName', 120)
-        && isOptBool(data, 'transferPermanent')
-        && isOptInt(data, 'transferSessions', 0, 1000)
-        && isOptInt(data, 'packageSessions', 0, 1000)
-        && isOptNum(data, 'packagePrice', 0, 1000000)
-        && isOptInt(data, 'discountPct', 0, 100)
-        && isOptNum(data, 'finalAmount', 0, 1000000)
-        && isOptStr(data, 'paymentMethod', 30)
-        && isOptStr(data, 'receiptUrl', 1000)
-        && isOptBool(data, 'convertedToCash')
-        && isOptStr(data, 'requestedShift', 30)
-        && isOptInt(data, 'requestedStartHour', 0, 24)
-        && isOptInt(data, 'requestedEndHour', 0, 24)
-        && isOptList(data, 'requestedDays', 7)
-        && isOptList(data, 'history', 50)
-        && isOptList(data, 'participantIds', 20)
-        && isOptStr(data, 'cancelReason', 1000)
-        && isOptBool(data, 'joinsGroup')
-        && isOptStr(data, 'holdSessionId', 120);
+        && (!('reason' in data) || data.reason == null || (data.reason is string && data.reason.size() <= 1000))
+        && (!('cancelReason' in data) || data.cancelReason == null || (data.cancelReason is string && data.cancelReason.size() <= 1000))
+        && (!('receiptUrl' in data) || data.receiptUrl == null || (data.receiptUrl is string && data.receiptUrl.size() <= 1000))
+        && (!('packageSessions' in data) || data.packageSessions == null || (data.packageSessions is int && data.packageSessions >= 0 && data.packageSessions <= 1000))
+        && (!('packagePrice' in data) || data.packagePrice == null || (data.packagePrice is number && data.packagePrice >= 0 && data.packagePrice <= 1000000))
+        && (!('discountPct' in data) || data.discountPct == null || (data.discountPct is int && data.discountPct >= 0 && data.discountPct <= 100))
+        && (!('finalAmount' in data) || data.finalAmount == null || (data.finalAmount is number && data.finalAmount >= 0 && data.finalAmount <= 1000000))
+        && (!('history' in data) || data.history == null || (data.history is list && data.history.size() <= 50))
+        && (!('participantIds' in data) || data.participantIds == null || (data.participantIds is list && data.participantIds.size() <= 20));
     }
 
     function isValidBreak(data) {
@@ -502,11 +404,7 @@ service cloud.firestore {
         && isValidStr(data.dayKey, 8, 20)
         && data.status in ['pending', 'active', 'completed', 'rejected']
         && data.requestedAt is timestamp
-        && data.plannedMinutes is int && data.plannedMinutes >= 1 && data.plannedMinutes <= 240
-        && isOptStr(data, 'decidedById', 80)
-        && isOptStr(data, 'decidedByName', 120)
-        && isOptTs(data, 'startedAt')
-        && isOptTs(data, 'endedAt');
+        && data.plannedMinutes is int && data.plannedMinutes >= 1 && data.plannedMinutes <= 240;
     }
 
     function isValidDelegation(data) {
@@ -526,10 +424,8 @@ service cloud.firestore {
         && isValidStr(data.toDay, 8, 20)
         && isValidStr(data.createdById, 1, 80)
         && isValidStr(data.createdByName, 1, 120)
-        && isOptStr(data, 'reason', 500)
-        && isOptStr(data, 'leaveRequestId', 120)
         && data.active is bool
-        && isOptTs(data, 'createdAt');
+        && (!('reason' in data) || data.reason == null || (data.reason is string && data.reason.size() <= 500));
     }
 
     // ── Profiles ───────────────────────────────────────────────────
@@ -540,19 +436,14 @@ service cloud.firestore {
         (request.auth.uid == uid || isCrew() || resource == null || resource.data.role != 'client');
 
       allow create: if isValidUser(request.resource.data) && (
-        isDirector()
-        || (isManager() && request.resource.data.branchId == myBranch()
-            && request.resource.data.role in ['trainer', 'assistant'])
-        // Crew creates member login profile.
-        || (isCrew() && request.resource.data.role == 'client'
-            && sameBranch(request.resource.data.branchId))
+        (hasProfile() && canCrewCreateUser(me(), request.resource.data))
         // Member self-registration via coach QR (scoped to their own newly created client doc).
         || (signedIn() && request.auth.uid == uid
             && request.resource.data.role == 'client'
             && request.resource.data.active == true
             && request.resource.data.get('discount15Unlocked', false) == false
             && request.resource.data.clientId is string
-            && getAfter(/databases/$(db)/documents/clients/$(request.resource.data.clientId)).data.authUid == request.auth.uid)
+            && getAfter(/databases/$(db)/documents/clients/$(request.resource.data.clientId)).data.get('authUid', '') == request.auth.uid)
       );
 
       allow update: if isValidUser(request.resource.data) && (
@@ -598,7 +489,7 @@ service cloud.firestore {
       allow create: if isValidClient(request.resource.data) && (
         (isCrew() && sameBranch(request.resource.data.branchId))
         || (signedIn()
-            && request.resource.data.authUid == request.auth.uid
+            && request.resource.data.get('authUid', '') == request.auth.uid
             && request.resource.data.subscriptionStatus == 'pending_activation'
             && request.resource.data.get('packageSessions', 0) == 0
             && request.resource.data.get('remainingSessions', 0) == 0
@@ -627,14 +518,14 @@ service cloud.firestore {
         allow create: if isValidMetric(request.resource.data) && (
           isCrew()
           || isMemberOf(clientId)
-          || (signedIn() && getAfter(/databases/$(db)/documents/clients/$(clientId)).data.authUid == request.auth.uid)
+          || (signedIn() && getAfter(/databases/$(db)/documents/clients/$(clientId)).data.get('authUid', '') == request.auth.uid)
         );
         allow update: if isValidMetric(request.resource.data) && (
           isCrew()
-          || (isMemberOf(clientId) && resource.data.enteredBy == request.auth.uid)
+          || (isMemberOf(clientId) && resource.data.get('enteredBy', '') == request.auth.uid)
         );
         allow delete: if isCrew()
-          || (isMemberOf(clientId) && resource.data.enteredBy == request.auth.uid);
+          || (isMemberOf(clientId) && resource.data.get('enteredBy', '') == request.auth.uid);
       }
 
       // Coach notes are private to the crew.

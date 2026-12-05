@@ -31,6 +31,7 @@ abstract final class AppRoutes {
 
   static const String renewal = '/member/renewal';
   static const String targets = '/targets';
+  static const String trainerTarget = '/targets/trainer/:uid';
   static const String directorSettings = '/settings/director';
 
   static const authRoutes = {welcome, crewLogin, memberLogin, memberQrJoin};
@@ -42,4 +43,5 @@ abstract final class AppRoutes {
   static String schedulePath(String uid) => '/schedule/$uid';
   static String trainerHistoryPath(String uid) => '/history/trainer/$uid';
   static String memberHistoryPath(String id) => '/history/member/$id';
+  static String trainerTargetPath(String uid) => '/targets/trainer/$uid';
 }

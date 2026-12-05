@@ -19,15 +19,16 @@ import '../../../insights/ui/screens/insights_screen.dart';
 import '../../../requests/logic/requests_cubit.dart';
 import '../../../requests/logic/requests_state.dart';
 import '../../../requests/ui/screens/requests_screen.dart';
+import '../../../targets/ui/screens/trainer_target_screen.dart';
 import '../../../team/logic/team_cubit.dart';
 import '../../../team/ui/screens/branches_screen.dart';
 import '../../../team/ui/screens/team_screen.dart';
 import 'profile_screen.dart';
 
-enum _Tab { today, members, insights, team, branches, breaks, requests, profile }
+enum _Tab { today, members, target, insights, team, branches, breaks, requests, profile }
 
 /// Crew home. Tabs per role:
-/// - Trainer: TODAY · MEMBERS · REQUESTS · PROFILE
+/// - Trainer: TODAY · MEMBERS · TARGET · REQUESTS · PROFILE
 /// - Assistant: INSIGHTS · BREAKS · REQUESTS · MEMBERS · PROFILE
 /// - Manager: INSIGHTS · TEAM · BREAKS · REQUESTS · PROFILE
 /// - Director: INSIGHTS · TEAM · BRANCHES · REQUESTS · PROFILE
@@ -78,7 +79,7 @@ class _CrewShellState extends State<CrewShell> {
   }
 
   List<_Tab> get _tabs => switch (_viewer.role) {
-    UserRole.trainer => [_Tab.today, _Tab.members, _Tab.requests, _Tab.profile],
+    UserRole.trainer => [_Tab.today, _Tab.members, _Tab.target, _Tab.requests, _Tab.profile],
     UserRole.assistant => [_Tab.insights, _Tab.breaks, _Tab.requests, _Tab.members, _Tab.profile],
     UserRole.fitnessManager => [_Tab.insights, _Tab.team, _Tab.breaks, _Tab.requests, _Tab.profile],
     _ => [_Tab.insights, _Tab.team, _Tab.branches, _Tab.requests, _Tab.profile],
@@ -87,6 +88,7 @@ class _CrewShellState extends State<CrewShell> {
   NeonNavItem _item(_Tab t, int badge) => switch (t) {
     _Tab.today => const NeonNavItem(icon: Icons.today_rounded, label: 'Today'),
     _Tab.members => const NeonNavItem(icon: Icons.groups_rounded, label: 'Members'),
+    _Tab.target => const NeonNavItem(icon: Icons.track_changes_rounded, label: 'Target'),
     _Tab.insights => const NeonNavItem(icon: Icons.insights_rounded, label: 'Insights'),
     _Tab.team => const NeonNavItem(icon: Icons.badge_rounded, label: 'Team'),
     _Tab.branches => const NeonNavItem(icon: Icons.store_mall_directory_rounded, label: 'Branches'),
@@ -98,6 +100,7 @@ class _CrewShellState extends State<CrewShell> {
   Widget _page(_Tab t) => switch (t) {
     _Tab.today => const TrainerScheduleScreen(),
     _Tab.members => const ClientsScreen(),
+    _Tab.target => TrainerTargetScreen(trainerId: _viewer.uid, embedded: true),
     _Tab.insights => const InsightsScreen(),
     _Tab.team => const TeamScreen(),
     _Tab.branches => const BranchesScreen(embedded: true),

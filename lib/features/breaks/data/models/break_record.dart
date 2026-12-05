@@ -1,7 +1,6 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:equatable/equatable.dart';
 
-import '../../../../core/firebase/firestore_x.dart';
+import '../../../../core/supabase/supabase_x.dart';
 
 enum BreakStatus {
   pending('pending', 'Waiting'),
@@ -17,7 +16,7 @@ enum BreakStatus {
       BreakStatus.values.firstWhere((s) => s.key == k, orElse: () => BreakStatus.pending);
 }
 
-/// A "raised hand" break request at `breaks/{id}`.
+/// A "raised hand" break request in `public.breaks`.
 class BreakRecord extends Equatable {
   const BreakRecord({
     required this.id,
@@ -56,44 +55,41 @@ class BreakRecord extends Equatable {
 
   DateTime? get endsAt => startedAt?.add(Duration(minutes: plannedMinutes));
 
-  factory BreakRecord.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
-    final m = doc.data() ?? const {};
-    return BreakRecord(
-      id: doc.id,
-      trainerId: FsX.str(m['trainerId']),
-      trainerName: FsX.str(m['trainerName']),
-      branchId: FsX.str(m['branchId']),
-      dayKey: FsX.str(m['dayKey']),
-      status: BreakStatus.fromKey(m['status'] as String?),
-      requestedAt: FsX.date(m['requestedAt']) ?? DateTime.now(),
-      plannedMinutes: FsX.integer(m['plannedMinutes']) ?? 15,
-      decidedById: FsX.strOrNull(m['decidedById']),
-      decidedByName: FsX.strOrNull(m['decidedByName']),
-      startedAt: FsX.date(m['startedAt']),
-      endedAt: FsX.date(m['endedAt']),
-    );
-  }
+  factory BreakRecord.fromRow(Map<String, dynamic> m) => BreakRecord(
+        id: SbX.str(m, 'id'),
+        trainerId: SbX.str(m, 'trainerId', 'trainer_id'),
+        trainerName: SbX.str(m, 'trainerName', 'trainer_name'),
+        branchId: SbX.str(m, 'branchId', 'branch_id'),
+        dayKey: SbX.str(m, 'dayKey', 'day_key'),
+        status: BreakStatus.fromKey(SbX.optStr(m, 'status')),
+        requestedAt: SbX.ts(SbX.pick(m, 'requestedAt', 'requested_at')) ?? DateTime.now(),
+        plannedMinutes: SbX.intVal(m, 'plannedMinutes', 'planned_minutes', 15),
+        decidedById: SbX.optStr(m, 'decidedById', 'decided_by_id'),
+        decidedByName: SbX.optStr(m, 'decidedByName', 'decided_by_name'),
+        startedAt: SbX.ts(SbX.pick(m, 'startedAt', 'started_at')),
+        endedAt: SbX.ts(SbX.pick(m, 'endedAt', 'ended_at')),
+      );
 
-  Map<String, dynamic> toMap() => {
-    'trainerId': trainerId,
-    'trainerName': trainerName,
-    'branchId': branchId,
-    'dayKey': dayKey,
-    'status': status.key,
-    'requestedAt': Timestamp.fromDate(requestedAt),
-    'plannedMinutes': plannedMinutes,
-    'decidedById': decidedById,
-    'decidedByName': decidedByName,
-    'startedAt': FsX.ts(startedAt),
-    'endedAt': FsX.ts(endedAt),
-  };
+  Map<String, dynamic> toRow() => SbX.compact({
+        'trainer_id': trainerId,
+        'trainer_name': trainerName,
+        'branch_id': branchId,
+        'day_key': dayKey,
+        'status': status.key,
+        'requested_at': SbX.iso(requestedAt),
+        'planned_minutes': plannedMinutes,
+        'decided_by_id': decidedById,
+        'decided_by_name': decidedByName,
+        'started_at': SbX.iso(startedAt),
+        'ended_at': SbX.iso(endedAt),
+      });
 
   @override
   List<Object?> get props => [id, status, startedAt, endedAt, decidedById, plannedMinutes];
 }
 
 /// Temporary appointment of a trainer as break approver
-/// (`delegations/{id}`), created by an assistant with manager permission.
+/// (`public.delegations`), created by an assistant with manager permission.
 class BreakDelegation extends Equatable {
   const BreakDelegation({
     required this.id,
@@ -124,36 +120,32 @@ class BreakDelegation extends Equatable {
   bool coversDay(String dayKey) =>
       active && dayKey.compareTo(fromDay) >= 0 && dayKey.compareTo(toDay) <= 0;
 
-  factory BreakDelegation.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
-    final m = doc.data() ?? const {};
-    return BreakDelegation(
-      id: doc.id,
-      branchId: FsX.str(m['branchId']),
-      delegateId: FsX.str(m['delegateId']),
-      delegateName: FsX.str(m['delegateName']),
-      fromDay: FsX.str(m['fromDay']),
-      toDay: FsX.str(m['toDay']),
-      createdById: FsX.str(m['createdById']),
-      createdByName: FsX.str(m['createdByName']),
-      reason: FsX.strOrNull(m['reason']),
-      leaveRequestId: FsX.strOrNull(m['leaveRequestId']),
-      active: FsX.boolean(m['active'], true),
-    );
-  }
+  factory BreakDelegation.fromRow(Map<String, dynamic> m) => BreakDelegation(
+        id: SbX.str(m, 'id'),
+        branchId: SbX.str(m, 'branchId', 'branch_id'),
+        delegateId: SbX.str(m, 'delegateId', 'delegate_id'),
+        delegateName: SbX.str(m, 'delegateName', 'delegate_name'),
+        fromDay: SbX.str(m, 'fromDay', 'from_day'),
+        toDay: SbX.str(m, 'toDay', 'to_day'),
+        createdById: SbX.str(m, 'createdById', 'created_by_id'),
+        createdByName: SbX.str(m, 'createdByName', 'created_by_name'),
+        reason: SbX.optStr(m, 'reason'),
+        leaveRequestId: SbX.optStr(m, 'leaveRequestId', 'leave_request_id'),
+        active: SbX.boolVal(m, 'active', null, true),
+      );
 
-  Map<String, dynamic> toMap() => {
-    'branchId': branchId,
-    'delegateId': delegateId,
-    'delegateName': delegateName,
-    'fromDay': fromDay,
-    'toDay': toDay,
-    'createdById': createdById,
-    'createdByName': createdByName,
-    'reason': reason,
-    'leaveRequestId': leaveRequestId,
-    'active': active,
-    'createdAt': FieldValue.serverTimestamp(),
-  };
+  Map<String, dynamic> toRow() => SbX.compact({
+        'branch_id': branchId,
+        'delegate_id': delegateId,
+        'delegate_name': delegateName,
+        'from_day': fromDay,
+        'to_day': toDay,
+        'created_by_id': createdById,
+        'created_by_name': createdByName,
+        'reason': reason,
+        'leave_request_id': leaveRequestId,
+        'active': active,
+      });
 
   @override
   List<Object?> get props => [id, delegateId, fromDay, toDay, active];

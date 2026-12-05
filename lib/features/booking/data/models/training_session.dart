@@ -1,7 +1,6 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:equatable/equatable.dart';
 
-import '../../../../core/firebase/firestore_x.dart';
+import '../../../../core/supabase/supabase_x.dart';
 import '../../../../core/utils/date_x.dart';
 import '../../../clients/data/models/client.dart';
 
@@ -19,10 +18,7 @@ enum SessionStatus {
       SessionStatus.values.firstWhere((s) => s.key == k, orElse: () => SessionStatus.booked);
 }
 
-/// One trainer hour slot at `sessions/{trainerId}_{yyyyMMdd}_{HH}`.
-///
-/// The first booker decides the slot type: a 1:1 booking locks the hour,
-/// a group booking opens it for up to [TrainingType.groupCapacity] members.
+/// One trainer hour slot in `public.sessions` (`{trainerId}_{yyyyMMdd}_{HH}`).
 class TrainingSession extends Equatable {
   const TrainingSession({
     required this.id,
@@ -78,56 +74,54 @@ class TrainingSession extends Equatable {
 
   String get label => '${DateX.pretty(startAt)} · ${DateX.hourLabel(hour)}';
 
-  factory TrainingSession.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
-    final m = doc.data() ?? const {};
-    return TrainingSession(
-      id: doc.id,
-      trainerId: FsX.str(m['trainerId']),
-      trainerName: FsX.strOrNull(m['trainerName']),
-      branchId: FsX.str(m['branchId']),
-      dayKey: FsX.str(m['dayKey']),
-      hour: FsX.integer(m['hour']) ?? 0,
-      type: TrainingType.fromKey(m['type'] as String?),
-      clientIds: FsX.strList(m['clientIds']),
-      clientNames: FsX.map(m['clientNames']).map((k, v) => MapEntry(k, v.toString())),
-      attendedIds: FsX.strList(m['attendedIds']),
-      status: SessionStatus.fromKey(m['status'] as String?),
-      originalTrainerId: FsX.strOrNull(m['originalTrainerId']),
-      requestId: FsX.strOrNull(m['requestId']),
-      pendingClientIds: FsX.strList(m['pendingClientIds']),
-    );
-  }
+  factory TrainingSession.fromRow(Map<String, dynamic> m) => TrainingSession(
+        id: SbX.str(m, 'id'),
+        trainerId: SbX.str(m, 'trainerId', 'trainer_id'),
+        trainerName: SbX.optStr(m, 'trainerName', 'trainer_name'),
+        branchId: SbX.str(m, 'branchId', 'branch_id'),
+        dayKey: SbX.str(m, 'dayKey', 'day_key'),
+        hour: SbX.intVal(m, 'hour'),
+        type: TrainingType.fromKey(SbX.optStr(m, 'type')),
+        clientIds: SbX.strList(m, 'clientIds', 'client_ids'),
+        clientNames: SbX.strMap(m, 'clientNames', 'client_names'),
+        attendedIds: SbX.strList(m, 'attendedIds', 'attended_ids'),
+        status: SessionStatus.fromKey(SbX.optStr(m, 'status')),
+        originalTrainerId: SbX.optStr(m, 'originalTrainerId', 'original_trainer_id'),
+        requestId: SbX.optStr(m, 'requestId', 'request_id'),
+        pendingClientIds: SbX.strList(m, 'pendingClientIds', 'pending_client_ids'),
+      );
 
-  Map<String, dynamic> toMap() => {
-    'trainerId': trainerId,
-    'trainerName': trainerName,
-    'branchId': branchId,
-    'dayKey': dayKey,
-    'hour': hour,
-    'startAt': Timestamp.fromDate(startAt),
-    'type': type.key,
-    'capacity': capacity,
-    'clientIds': clientIds,
-    'clientNames': clientNames,
-    'attendedIds': attendedIds,
-    'status': status.key,
-    'originalTrainerId': originalTrainerId,
-    'requestId': requestId,
-    'pendingClientIds': pendingClientIds,
-  };
+  Map<String, dynamic> toRow() => {
+        'id': id,
+        'trainer_id': trainerId,
+        'trainer_name': trainerName,
+        'branch_id': branchId,
+        'day_key': dayKey,
+        'hour': hour,
+        'start_at': SbX.iso(startAt),
+        'type': type.key,
+        'capacity': capacity,
+        'client_ids': clientIds,
+        'client_names': clientNames,
+        'attended_ids': attendedIds,
+        'status': status.key,
+        'original_trainer_id': originalTrainerId,
+        'request_id': requestId,
+        'pending_client_ids': pendingClientIds,
+      };
 
   @override
   List<Object?> get props => [
-    id,
-    trainerId,
-    dayKey,
-    hour,
-    type,
-    clientIds,
-    clientNames,
-    attendedIds,
-    pendingClientIds,
-    status,
-    originalTrainerId,
-  ];
+        id,
+        trainerId,
+        dayKey,
+        hour,
+        type,
+        clientIds,
+        clientNames,
+        attendedIds,
+        pendingClientIds,
+        status,
+        originalTrainerId,
+      ];
 }

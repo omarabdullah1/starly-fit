@@ -26,7 +26,7 @@ abstract interface class AuthRepository {
     TrainingType trainingType = TrainingType.oneToOne,
   });
 
-  /// Returns the profile of a persisted Firebase session, if any.
+  /// Returns the profile of a persisted Supabase session, if any.
   Future<AppUser?> restoreSession();
 
   /// Live profile updates for [uid].

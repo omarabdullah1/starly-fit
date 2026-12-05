@@ -1,3 +1,5 @@
+import 'package:supabase_flutter/supabase_flutter.dart';
+
 /// Simple sealed result type used across data repositories.
 ///
 /// Usage:
@@ -11,7 +13,10 @@
 sealed class Result<T> {
   const Result();
 
-  R when<R>({required R Function(T data) success, required R Function(String error) failure});
+  R when<R>({
+    required R Function(T data) success,
+    required R Function(String error) failure,
+  });
 
   bool get isSuccess => this is Success<T>;
 }
@@ -22,7 +27,10 @@ class Success<T> extends Result<T> {
   final T data;
 
   @override
-  R when<R>({required R Function(T data) success, required R Function(String error) failure}) =>
+  R when<R>({
+    required R Function(T data) success,
+    required R Function(String error) failure,
+  }) =>
       success(data);
 }
 
@@ -32,7 +40,10 @@ class Failure<T> extends Result<T> {
   final String message;
 
   @override
-  R when<R>({required R Function(T data) success, required R Function(String error) failure}) =>
+  R when<R>({
+    required R Function(T data) success,
+    required R Function(String error) failure,
+  }) =>
       failure(message);
 }
 
@@ -46,31 +57,57 @@ Future<Result<T>> guard<T>(Future<T> Function() body) async {
   }
 }
 
-/// Converts Firebase / Dart exceptions into user-facing text.
+/// Converts Supabase / Dart exceptions into user-facing text.
 String readableError(Object e) {
-  final text = e.toString();
-  // Firebase exceptions look like "[firebase_auth/wrong-password] message".
-  final match = RegExp(r'\[(.+?)\]\s*(.*)').firstMatch(text);
-  if (match != null) {
-    final code = match.group(1)!.split('/').last;
-    switch (code) {
-      case 'invalid-credential':
-      case 'wrong-password':
-      case 'user-not-found':
-      case 'invalid-email':
-        return 'Invalid credentials. Please check and try again.';
-      case 'email-already-in-use':
-        return 'An account already exists for this login.';
-      case 'permission-denied':
-        return 'You do not have permission to do this.';
-      case 'network-request-failed':
-      case 'unavailable':
-        return 'Network error. Check your connection.';
-      case 'too-many-requests':
-        return 'Too many attempts. Try again later.';
+  if (e is AuthException) {
+    final msg = e.message.toLowerCase();
+    if (msg.contains('invalid login credentials') ||
+        msg.contains('invalid_credentials')) {
+      return 'Invalid credentials. Please check and try again.';
     }
-    final msg = match.group(2) ?? '';
-    return msg.isEmpty ? code : msg;
+    if (msg.contains('already registered') ||
+        msg.contains('already exists')) {
+      return 'An account already exists for this login.';
+    }
+    if (msg.contains('rate limit') || msg.contains('too many requests')) {
+      return 'Too many attempts. Try again later.';
+    }
+    return e.message;
+  }
+  if (e is PostgrestException) {
+    if (e.code == '42501' ||
+        e.message.toLowerCase().contains('permission denied') ||
+        e.message.toLowerCase().contains('row-level security')) {
+      return 'You do not have permission to do this.';
+    }
+    if (e.code == '23505') {
+      return 'A matching record already exists.';
+    }
+    if (e.code == 'PGRST116') {
+      return 'Record not found.';
+    }
+    return e.message;
+  }
+  if (e is StorageException) {
+    if (e.statusCode == '403' || e.statusCode == '401') {
+      return 'You do not have permission to upload files here.';
+    }
+    return e.message;
+  }
+  if (e is FunctionException) {
+    final details = e.details;
+    if (details is Map && details['error'] != null) {
+      return '${details['error']}';
+    }
+    return e.reasonPhrase ?? 'Server function error.';
+  }
+
+  final text = e.toString();
+  final lower = text.toLowerCase();
+  if (lower.contains('socketexception') ||
+      lower.contains('failed host lookup') ||
+      lower.contains('connection')) {
+    return 'Network error. Check your connection.';
   }
   return text.replaceFirst('Exception: ', '').replaceFirst('Bad state: ', '');
 }

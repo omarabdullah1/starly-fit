@@ -29,7 +29,6 @@ import '../../features/targets/data/repositories/targets_repository_impl.dart';
 import '../../features/team/data/repositories/team_repository.dart';
 import '../../features/team/data/repositories/team_repository_impl.dart';
 import '../../features/team/logic/team_cubit.dart';
-import '../firebase/secondary_auth.dart';
 import '../session/session_store.dart';
 
 /// Global service locator wiring for Starly Fit.
@@ -40,25 +39,17 @@ abstract final class Injection {
     // Core
     getIt.registerSingleton<SharedPreferences>(prefs);
     getIt.registerSingleton<SessionStore>(SessionStore());
-    getIt.registerLazySingleton<SecondaryAuth>(() => SecondaryAuth());
 
     // Repositories
     getIt.registerLazySingleton<AuthRepository>(() => AuthRepositoryImpl());
     getIt.registerLazySingleton<TargetsRepository>(() => TargetsRepositoryImpl());
-    getIt.registerLazySingleton<ClientsRepository>(
-      () => ClientsRepositoryImpl(
-        secondaryAuth: getIt<SecondaryAuth>(),
-        targets: getIt<TargetsRepository>(),
-      ),
-    );
+    getIt.registerLazySingleton<ClientsRepository>(() => ClientsRepositoryImpl());
     getIt.registerLazySingleton<BookingRepository>(() => BookingRepositoryImpl());
     getIt.registerLazySingleton<RequestsRepository>(
       () => RequestsRepositoryImpl(targets: getIt<TargetsRepository>()),
     );
     getIt.registerLazySingleton<BreaksRepository>(() => BreaksRepositoryImpl());
-    getIt.registerLazySingleton<TeamRepository>(
-      () => TeamRepositoryImpl(secondaryAuth: getIt<SecondaryAuth>()),
-    );
+    getIt.registerLazySingleton<TeamRepository>(() => TeamRepositoryImpl());
     getIt.registerLazySingleton<InsightsRepository>(
       () => InsightsRepositoryImpl(
         team: getIt<TeamRepository>(),

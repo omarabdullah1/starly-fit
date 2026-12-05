@@ -1,14 +1,14 @@
-import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'core/di/injection.dart';
 import 'core/routing/app_router.dart';
+import 'core/supabase/supabase_config.dart';
 import 'core/theme/app_colors.dart';
 import 'core/theme/app_theme.dart';
-import 'firebase_options.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -21,28 +21,18 @@ void main() async {
   );
 
   try {
-    await _initFirebase();
+    await Supabase.initialize(
+      url: SupabaseConfig.url,
+      publishableKey: SupabaseConfig.publishableKey,
+    );
   } catch (e) {
-    runApp(_FirebaseMissingApp(error: e.toString()));
+    runApp(_BackendErrorApp(error: e.toString()));
     return;
   }
 
   final prefs = await SharedPreferences.getInstance();
   Injection.setup(prefs);
   runApp(const GymicsApp());
-}
-
-/// On Android the google-services plugin already creates the native
-/// `[DEFAULT]` app at startup, so a second `initializeApp` throws
-/// `duplicate-app`. Reuse the existing app in that case.
-Future<void> _initFirebase() async {
-  if (Firebase.apps.isNotEmpty) return;
-  try {
-    await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
-  } on FirebaseException catch (e) {
-    if (e.code != 'duplicate-app') rethrow;
-    Firebase.app();
-  }
 }
 
 class GymicsApp extends StatelessWidget {
@@ -68,9 +58,9 @@ class GymicsApp extends StatelessWidget {
   }
 }
 
-/// Shown when `flutterfire configure` has not been run yet.
-class _FirebaseMissingApp extends StatelessWidget {
-  const _FirebaseMissingApp({required this.error});
+/// Shown when the backend client fails to initialize.
+class _BackendErrorApp extends StatelessWidget {
+  const _BackendErrorApp({required this.error});
 
   final String error;
 
@@ -86,10 +76,14 @@ class _FirebaseMissingApp extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(Icons.local_fire_department_rounded, color: AppColors.warning, size: 48),
+                const Icon(
+                  Icons.cloud_off_rounded,
+                  color: AppColors.warning,
+                  size: 48,
+                ),
                 const SizedBox(height: 16),
                 const Text(
-                  'Firebase is not configured',
+                  'Backend initialization failed',
                   style: TextStyle(
                     color: AppColors.textPrimary,
                     fontSize: 18,
@@ -98,7 +92,7 @@ class _FirebaseMissingApp extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 const Text(
-                  'Run `flutterfire configure` in the project root, then restart.',
+                  'Check your internet connection and restart the app.',
                   textAlign: TextAlign.center,
                   style: TextStyle(color: AppColors.textSecondary),
                 ),

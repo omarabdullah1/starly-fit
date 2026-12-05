@@ -107,7 +107,9 @@ class RequestsRepositoryImpl implements RequestsRepository {
       clientName: client.name,
       dayKey: dayKey,
       hour: hour,
-      sessionType: client.trainingType == TrainingType.group ? TrainingType.group.key : type.key,
+      sessionType: (client.planFor(trainer.uid)?.trainingType ?? client.trainingType) == TrainingType.group
+          ? TrainingType.group.key
+          : type.key,
       reason: note,
       history: [_event(actor, 'Requested', note)],
       participantIds: [actor.uid, trainer.uid],

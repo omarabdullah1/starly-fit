@@ -327,7 +327,11 @@ class MemberBookingScreen extends StatelessWidget {
       ),
     );
     if (confirmed == true) {
-      cubit.requestOffDay(slot.hour, client.trainingType, note.text.trim());
+      final activeTid = state.trainer?.uid ?? '';
+      final planType =
+          (activeTid.isNotEmpty ? client.planFor(activeTid)?.trainingType : null) ??
+          client.trainingType;
+      cubit.requestOffDay(slot.hour, planType, note.text.trim());
     }
     note.dispose();
   }

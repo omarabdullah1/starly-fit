@@ -312,7 +312,7 @@ class _InfoRow extends StatelessWidget {
   }
 }
 
-/// Member's training type and coach (from the member record).
+/// Member's training type per subscribed coach.
 class _MemberTrainingCard extends StatelessWidget {
   const _MemberTrainingCard();
 
@@ -322,47 +322,103 @@ class _MemberTrainingCard extends StatelessWidget {
       builder: (context, state) {
         final client = state.client;
         if (client == null) return const SizedBox.shrink();
-        final group = client.trainingType == TrainingType.group;
-        final color = group ? AppColors.violet : AppColors.primary;
+        final plans = client.allPlans;
+        if (plans.isEmpty) {
+          return HudCard(
+            highlighted: true,
+            child: Row(
+              children: [
+                Container(
+                  width: 44.r,
+                  height: 44.r,
+                  decoration: BoxDecoration(
+                    color: AppColors.warning.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(10.r),
+                    border: Border.all(color: AppColors.warning.withValues(alpha: 0.45)),
+                  ),
+                  child: Icon(Icons.hourglass_top_rounded, color: AppColors.warning, size: 22.r),
+                ),
+                SizedBox(width: 12.w),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('COACH SUBSCRIPTIONS', style: AppTypography.hudLabel),
+                      SizedBox(height: 2.h),
+                      Text(
+                        'No active coach plan yet',
+                        style: AppTypography.title.copyWith(fontSize: 15),
+                      ),
+                      Text(
+                        'Your training type (1:1 or Group) appears per coach after acceptance.',
+                        style: AppTypography.caption,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          );
+        }
+
+        final trainersById = {for (final t in state.trainers) t.uid: t};
         return HudCard(
           highlighted: true,
-          child: Row(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                width: 46.r,
-                height: 46.r,
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(10.r),
-                  border: Border.all(color: color.withValues(alpha: 0.5)),
+              Text('TRAINING TYPE BY COACH', style: AppTypography.hudLabel),
+              SizedBox(height: 10.h),
+              for (var i = 0; i < plans.length; i++) ...[
+                if (i > 0) ...[
+                  SizedBox(height: 8.h),
+                  const Divider(height: 1, color: AppColors.border),
+                  SizedBox(height: 8.h),
+                ],
+                Builder(
+                  builder: (_) {
+                    final plan = plans[i];
+                    final coach = trainersById[plan.trainerId];
+                    final coachName = coach?.name ?? plan.trainerName ?? 'Coach';
+                    final group = plan.trainingType == TrainingType.group;
+                    final color = group ? AppColors.violet : AppColors.primary;
+                    return Row(
+                      children: [
+                        Container(
+                          width: 40.r,
+                          height: 40.r,
+                          decoration: BoxDecoration(
+                            color: color.withValues(alpha: 0.15),
+                            borderRadius: BorderRadius.circular(10.r),
+                            border: Border.all(color: color.withValues(alpha: 0.45)),
+                          ),
+                          child: Icon(
+                            group ? Icons.groups_rounded : Icons.person_rounded,
+                            color: color,
+                            size: 20.r,
+                          ),
+                        ),
+                        SizedBox(width: 10.w),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(coachName, style: AppTypography.title.copyWith(fontSize: 15)),
+                              Text(
+                                plan.packageSessions > 0
+                                    ? '${plan.remainingSessions}/${plan.packageSessions} sessions left'
+                                    : plan.subscriptionStatus.label,
+                                style: AppTypography.caption,
+                              ),
+                            ],
+                          ),
+                        ),
+                        HudBadge(text: plan.trainingType.label, color: color),
+                      ],
+                    );
+                  },
                 ),
-                child: Icon(
-                  group ? Icons.groups_rounded : Icons.person_rounded,
-                  color: color,
-                  size: 24.r,
-                ),
-              ),
-              SizedBox(width: 12.w),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('TRAINING TYPE', style: AppTypography.hudLabel),
-                    Text(
-                      client.trainingType.label.toUpperCase(),
-                      style: AppTypography.hudTitle.copyWith(color: color),
-                    ),
-                    Text(
-                      group
-                          ? 'You train in groups of up to ${TrainingType.groupCapacity}.'
-                          : 'Private sessions; you can also join a group hour.',
-                      style: AppTypography.caption,
-                    ),
-                    if (state.trainer != null)
-                      Text('Coach: ${state.trainer!.name}', style: AppTypography.caption),
-                  ],
-                ),
-              ),
+              ],
             ],
           ),
         );

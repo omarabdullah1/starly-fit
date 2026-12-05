@@ -8,8 +8,8 @@ and branch insights.
 
 | Role | Can |
 |---|---|
-| **Member** (client) | Log in with phone + 6-digit PIN, see level / XP / streak, book free hours in the coach's calendar (1:1 locks the hour, group max 5), request sessions on the coach's day off, log InBody check-ins, see history |
-| **Trainer** | Register members, generate / regenerate PINs, set working days & hours, cover trainers, break split (3×20 / 4×15 min), complete sessions (awards XP), session notes, edit member data & history, approve off-day requests picking a cover trainer, "raise hand" for breaks |
+| **Member** (client) | Log in with phone + password (set on QR registration), see level / XP / streak, book free hours in the coach's calendar (1:1 locks the hour, group max 5), request sessions on the coach's day off, log InBody check-ins, see history |
+| **Trainer** | Register members, set working days & hours, cover trainers, break split (3×20 / 4×15 min), complete sessions (awards XP), session notes, edit member data & history, approve off-day requests picking a cover trainer, "raise hand" for breaks |
 | **Assistant** | Branch insights + leaderboards, approve breaks, approve off-day requests (final if the manager granted *full authority*), appoint a trainer as break approver (if permitted), request leave |
 | **Fitness Manager** | One branch: team management, assistant permissions, final approvals, leave approvals, insights |
 | **Fitness Director** | All branches: create branches, managers, assistants, trainers; transfer crew (trainer's members move too); org-wide insights per branch |
@@ -26,12 +26,12 @@ and branch insights.
 - Rules / indexes: `firestore.rules`, `firestore.indexes.json` → `firebase deploy --only firestore`
 
 ### Collections
-`users` (profiles + role) · `branches` · `clients` (+ `metrics`, `notes`) · `client_secrets` (PINs, crew only) ·
-`sessions` (`{trainerId}_{yyyyMMdd}_{HH}`, transactional booking) · `requests` · `breaks` · `delegations`
+`users` (profiles + role) · `branches` · `clients` · `client_metrics` · `client_notes` ·
+`sessions` (`{trainerId}_{yyyyMMdd}_{HH}`, transactional booking) · `requests` · `breaks` · `delegations` · `targets` · `trainer_comments`
 
 ### Member login
-A member login is a Firebase Auth email/password account `m<phone>@members.gymanagy.app` whose password is the PIN.
-Crew create / rotate it through a secondary Firebase app instance, so their own session is not affected.
+A member login is an email/password account `m<phone>@members.gymanagy.app` whose password is chosen by the member during QR registration (or passed optionally on creation).
+Crew/member auth accounts are provisioned cleanly through the `manage-accounts` Edge Function, so the creator's session is not affected.
 
 ### First-time setup
 1. Firebase Console → **Authentication → Sign-in method → Email/Password → Enable**.

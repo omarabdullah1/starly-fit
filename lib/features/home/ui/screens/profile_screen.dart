@@ -105,6 +105,13 @@ class ProfileScreen extends StatelessWidget {
                 }
               },
             ),
+          if (role.isTrainer)
+            _Action(
+              Icons.track_changes_rounded,
+              'My Target & Details',
+              'Monthly goal, achieved revenue & member breakdown',
+              () => context.push(AppRoutes.trainerTargetPath(user.uid)),
+            ),
           if (role.canSeeInsights)
             _Action(
               Icons.track_changes_rounded,

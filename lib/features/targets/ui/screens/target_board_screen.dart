@@ -476,7 +476,7 @@ class _BoardContent extends StatelessWidget {
                 trainer: t,
                 assigned: target?.targetFor(t.uid) ?? 0,
                 achieved: target?.achievedFor(t.uid) ?? 0,
-                members: clients.where((c) => c.trainerId == t.uid).toList(),
+                members: clients.where((c) => c.allTrainerIds.contains(t.uid)).toList(),
                 canComment: viewer.role.isManager || viewer.role.isDirector,
                 onComment: () => onCommentTrainer(t),
               ),
@@ -564,6 +564,11 @@ class _TrainerTargetCardState extends State<_TrainerTargetCard> {
                   icon: const Icon(Icons.comment_rounded, color: AppColors.primary),
                 ),
               IconButton(
+                tooltip: 'Full Target Details',
+                onPressed: () => context.push(AppRoutes.trainerTargetPath(widget.trainer.uid)),
+                icon: const Icon(Icons.analytics_rounded, color: AppColors.primary, size: 20),
+              ),
+              IconButton(
                 tooltip: 'Coach Profile',
                 onPressed: () => context.push(AppRoutes.crewDetails(widget.trainer.uid)),
                 icon: const Icon(Icons.open_in_new_rounded, color: AppColors.textSecondary, size: 18),
@@ -604,25 +609,38 @@ class _TrainerTargetCardState extends State<_TrainerTargetCard> {
               )
             else
               for (final m in widget.members)
-                ListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  title: Row(
-                    children: [
-                      Flexible(child: Text(m.name, style: AppTypography.bodyMedium)),
-                      if (m.hasTransferRequest) ...[
-                        SizedBox(width: 6.w),
-                        const HudBadge(text: 'Transfer Req', color: AppColors.warning),
-                      ],
-                    ],
-                  ),
-                  subtitle: Text(
-                    '${m.subscriptionStatus.label} · '
-                    '${m.packageSessions > 0 ? '${m.remainingSessions}/${m.packageSessions} left' : 'No plan'}',
-                    style: AppTypography.caption,
-                  ),
-                  trailing: const Icon(Icons.chevron_right_rounded, color: AppColors.textSecondary),
-                  onTap: () => context.push(AppRoutes.clientDetails(m.id)),
+                Builder(
+                  builder: (context) {
+                    final plan = m.planFor(widget.trainer.uid);
+                    final status = plan?.subscriptionStatus ?? m.subscriptionStatus;
+                    final pkg = plan?.packageSessions ?? m.packageSessions;
+                    final rem = plan?.remainingSessions ?? m.remainingSessions;
+                    final paid = plan?.paidAmount ?? m.paidAmount;
+                    return ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: Row(
+                        children: [
+                          Flexible(child: Text(m.name, style: AppTypography.bodyMedium)),
+                          if (m.hasTransferRequest) ...[
+                            SizedBox(width: 6.w),
+                            const HudBadge(text: 'Transfer Req', color: AppColors.warning),
+                          ],
+                        ],
+                      ),
+                      subtitle: Text(
+                        '${status.label} · '
+                        '${pkg > 0 ? '$rem/$pkg left' : 'No plan'}'
+                        '${paid > 0 ? ' · ${paid.toStringAsFixed(0)} EGP' : ''}',
+                        style: AppTypography.caption,
+                      ),
+                      trailing: const Icon(
+                        Icons.chevron_right_rounded,
+                        color: AppColors.textSecondary,
+                      ),
+                      onTap: () => context.push(AppRoutes.clientDetails(m.id)),
+                    );
+                  },
                 ),
           ],
         ],

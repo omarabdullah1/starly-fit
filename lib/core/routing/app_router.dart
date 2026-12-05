@@ -22,6 +22,7 @@ import '../../features/insights/ui/screens/leaderboard_screen.dart';
 import '../../features/requests/ui/screens/leave_request_screen.dart';
 import '../../features/targets/ui/screens/director_settings_screen.dart';
 import '../../features/targets/ui/screens/target_board_screen.dart';
+import '../../features/targets/ui/screens/trainer_target_screen.dart';
 import '../../features/team/ui/screens/branches_screen.dart';
 import '../../features/team/ui/screens/crew_detail_screen.dart';
 import '../../features/team/ui/screens/crew_form_screen.dart';
@@ -89,6 +90,11 @@ class AppRouter {
       GoRoute(
         path: AppRoutes.targets,
         pageBuilder: (context, state) => _slide(state, const TargetBoardScreen()),
+      ),
+      GoRoute(
+        path: AppRoutes.trainerTarget,
+        pageBuilder: (context, state) =>
+            _slide(state, TrainerTargetScreen(trainerId: state.pathParameters['uid'] ?? '')),
       ),
       GoRoute(
         path: AppRoutes.directorSettings,

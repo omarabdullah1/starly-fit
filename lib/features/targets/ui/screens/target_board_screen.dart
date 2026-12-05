@@ -880,10 +880,11 @@ class _TrainerTargetCardState extends State<_TrainerTargetCard> {
                   children: [
                     Row(
                       children: [
-                        Flexible(
+                        Expanded(
                           child: Text(
                             widget.trainer.name,
                             style: AppTypography.title.copyWith(fontSize: 15),
+                            maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
@@ -896,6 +897,7 @@ class _TrainerTargetCardState extends State<_TrainerTargetCard> {
                         ),
                       ],
                     ),
+                    SizedBox(height: 2.h),
                     Text(
                       'Target: ${widget.assigned.toStringAsFixed(0)} · '
                       'Done: ${widget.achieved.toStringAsFixed(0)} · '
@@ -904,22 +906,6 @@ class _TrainerTargetCardState extends State<_TrainerTargetCard> {
                     ),
                   ],
                 ),
-              ),
-              if (widget.canComment)
-                IconButton(
-                  tooltip: 'Send comment',
-                  onPressed: widget.onComment,
-                  icon: const Icon(Icons.comment_rounded, color: AppColors.primary),
-                ),
-              IconButton(
-                tooltip: 'Full Target Details',
-                onPressed: () => context.push(AppRoutes.trainerTargetPath(widget.trainer.uid)),
-                icon: const Icon(Icons.analytics_rounded, color: AppColors.primary, size: 20),
-              ),
-              IconButton(
-                tooltip: 'Coach Profile',
-                onPressed: () => context.push(AppRoutes.crewDetails(widget.trainer.uid)),
-                icon: const Icon(Icons.open_in_new_rounded, color: AppColors.textSecondary, size: 18),
               ),
             ],
           ),
@@ -940,11 +926,38 @@ class _TrainerTargetCardState extends State<_TrainerTargetCard> {
                 '${widget.members.length} MEMBERS',
                 style: AppTypography.hudLabel.copyWith(color: AppColors.primary),
               ),
-              const Spacer(),
               Icon(
                 _expanded ? Icons.expand_less_rounded : Icons.expand_more_rounded,
                 color: AppColors.textSecondary,
                 size: 18,
+              ),
+              const Spacer(),
+              if (widget.canComment)
+                IconButton(
+                  tooltip: 'Send comment',
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.all(4.r),
+                  constraints: const BoxConstraints(),
+                  onPressed: widget.onComment,
+                  icon: const Icon(Icons.comment_rounded, color: AppColors.primary, size: 19),
+                ),
+              SizedBox(width: 8.w),
+              IconButton(
+                tooltip: 'Full Target Details',
+                visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.all(4.r),
+                constraints: const BoxConstraints(),
+                onPressed: () => context.push(AppRoutes.trainerTargetPath(widget.trainer.uid)),
+                icon: const Icon(Icons.analytics_rounded, color: AppColors.primary, size: 20),
+              ),
+              SizedBox(width: 8.w),
+              IconButton(
+                tooltip: 'Coach Profile',
+                visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.all(4.r),
+                constraints: const BoxConstraints(),
+                onPressed: () => context.push(AppRoutes.crewDetails(widget.trainer.uid)),
+                icon: const Icon(Icons.open_in_new_rounded, color: AppColors.textSecondary, size: 18),
               ),
             ],
           ),

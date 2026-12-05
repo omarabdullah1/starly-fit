@@ -1137,10 +1137,15 @@ class RequestsRepositoryImpl implements RequestsRepository {
         originalTrainerId: r.trainerId,
         requestId: r.id,
       );
-      await _sb.from(SupabaseTables.sessions).upsert({
+      final payload = {
         ...session.toRow(),
         'created_at': SbX.iso(DateTime.now()),
-      });
+      };
+      if (existingRow != null) {
+        await _sb.from(SupabaseTables.sessions).update(payload).eq('id', sid);
+      } else {
+        await _sb.from(SupabaseTables.sessions).insert(payload);
+      }
     } else {
       final newClientIds = {...existing.clientIds, r.clientId!}.toList();
       final newPending = {...existing.pendingClientIds, r.clientId!}.toList();

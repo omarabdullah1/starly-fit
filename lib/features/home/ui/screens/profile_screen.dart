@@ -105,11 +105,11 @@ class ProfileScreen extends StatelessWidget {
                 }
               },
             ),
-          if (role.isTrainer)
+          if (role.isTrainer || role.isAssistant)
             _Action(
               Icons.track_changes_rounded,
               'My Target & Details',
-              'Monthly goal, achieved revenue & member breakdown',
+              'Monthly goal, achieved revenue & monthly activity log',
               () => context.push(AppRoutes.trainerTargetPath(user.uid)),
             ),
           if (role.canSeeInsights)
@@ -161,7 +161,14 @@ class ProfileScreen extends StatelessWidget {
               'Top trainers & members',
               () => context.push(AppRoutes.leaderboard),
             ),
-          if (role.isManager || role.isDirector)
+          if (role.isManager || role.isAssistant)
+            _Action(
+              Icons.front_hand_rounded,
+              'Breaks Board',
+              'Live coach breaks & approvals',
+              () => context.push(AppRoutes.breaks),
+            ),
+          if (role.isAssistant || role.isManager || role.isDirector)
             _Action(
               Icons.groups_rounded,
               'All members',

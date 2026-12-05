@@ -31,11 +31,21 @@ abstract interface class TargetsRepository {
     required AppUser actor,
   });
 
+  /// Fitness Manager / Director confirms or declines a target distribution
+  /// submitted by an authorized Assistant.
+  Future<Result<void>> confirmPendingDistribution({
+    required BranchTarget target,
+    required AppUser manager,
+    required bool approve,
+    String? note,
+  });
+
   Future<void> recordRevenue({
     required String branchId,
     required String trainerId,
     required String trainerName,
     required double amount,
+    String? detail,
   });
 
   Stream<List<TrainerComment>> watchTrainerComments(String trainerId);

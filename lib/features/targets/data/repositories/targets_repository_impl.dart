@@ -62,12 +62,22 @@ class TargetsRepositoryImpl implements TargetsRepository {
       throw Exception('Only the Fitness Director can set branch targets.');
     }
     final id = FirestorePaths.targetId(branch.id, year, month);
+    final ev = TargetEvent(
+      action: 'branch_target',
+      summary: 'Set ${branch.name} monthly target to ${totalTarget.toStringAsFixed(0)} EGP',
+      actorId: actor.uid,
+      actorName: actor.name,
+      actorRole: actor.role.label,
+      amount: totalTarget,
+      at: DateTime.now(),
+    );
     await _targets.doc(id).set({
       'branchId': branch.id,
       'branchName': branch.name,
       'year': year,
       'month': month,
       'totalTarget': totalTarget,
+      'events': FieldValue.arrayUnion([ev.toMap()]),
       'updatedById': actor.uid,
       'updatedByName': actor.name,
       'updatedAt': FieldValue.serverTimestamp(),
@@ -84,6 +94,10 @@ class TargetsRepositoryImpl implements TargetsRepository {
     required Map<String, String> trainerNames,
     required AppUser actor,
   }) => guard(() async {
+    if (actor.role.isAssistant && !actor.permissions.distributeTargets) {
+      throw Exception('Your manager has not granted you target distribution permission.');
+    }
+    final isAssistantProposal = actor.role.isAssistant;
     final id = FirestorePaths.targetId(branchId, year, month);
     final ref = _targets.doc(id);
     await _db.runTransaction((tx) async {
@@ -96,17 +110,106 @@ class TargetsRepositoryImpl implements TargetsRepository {
           '(${current.totalTarget.toStringAsFixed(0)}).',
         );
       }
-      tx.set(ref, {
-        'branchId': branchId,
-        'branchName': branchName,
-        'year': year,
-        'month': month,
-        'trainerTargets': trainerTargets,
-        'trainerNames': trainerNames,
-        'updatedById': actor.uid,
-        'updatedByName': actor.name,
-        'updatedAt': FieldValue.serverTimestamp(),
-      }, SetOptions(merge: true));
+
+      final activeCount = trainerTargets.values.where((v) => v > 0).length;
+      final ev = TargetEvent(
+        action: isAssistantProposal ? 'proposed_distribution' : 'distributed',
+        summary: isAssistantProposal
+            ? '${actor.name} proposed ${sum.toStringAsFixed(0)} EGP across $activeCount staff (awaiting manager confirmation)'
+            : '${actor.name} distributed ${sum.toStringAsFixed(0)} EGP across $activeCount staff',
+        actorId: actor.uid,
+        actorName: actor.name,
+        actorRole: actor.role.label,
+        amount: sum,
+        at: DateTime.now(),
+      );
+
+      if (isAssistantProposal) {
+        tx.set(ref, {
+          'branchId': branchId,
+          'branchName': branchName,
+          'year': year,
+          'month': month,
+          'trainerNames': trainerNames,
+          'pendingTrainerTargets': trainerTargets,
+          'pendingById': actor.uid,
+          'pendingByName': actor.name,
+          'pendingAt': FieldValue.serverTimestamp(),
+          'distributionStatus': 'pending_manager',
+          'distributionNote': FieldValue.delete(),
+          'events': FieldValue.arrayUnion([ev.toMap()]),
+          'updatedById': actor.uid,
+          'updatedByName': actor.name,
+          'updatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
+      } else {
+        tx.set(ref, {
+          'branchId': branchId,
+          'branchName': branchName,
+          'year': year,
+          'month': month,
+          'trainerTargets': trainerTargets,
+          'trainerNames': trainerNames,
+          'distributionStatus': 'approved',
+          'pendingTrainerTargets': <String, double>{},
+          'pendingById': FieldValue.delete(),
+          'pendingByName': FieldValue.delete(),
+          'pendingAt': FieldValue.delete(),
+          'distributionNote': FieldValue.delete(),
+          'events': FieldValue.arrayUnion([ev.toMap()]),
+          'updatedById': actor.uid,
+          'updatedByName': actor.name,
+          'updatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
+      }
+    });
+  });
+
+  @override
+  Future<Result<void>> confirmPendingDistribution({
+    required BranchTarget target,
+    required AppUser manager,
+    required bool approve,
+    String? note,
+  }) => guard(() async {
+    if (!manager.role.isManager && !manager.role.isDirector) {
+      throw Exception('Only the Fitness Manager or Director can confirm target distribution.');
+    }
+    if (!target.hasPendingDistribution) {
+      throw Exception('No pending distribution to review.');
+    }
+    final ref = _targets.doc(target.id);
+    final sum = target.pendingDistributedTotal;
+    final cleanNote = note?.trim();
+    final ev = TargetEvent(
+      action: approve ? 'confirmed_distribution' : 'declined_distribution',
+      summary: approve
+          ? '${manager.name} confirmed distribution by ${target.pendingByName ?? 'Assistant'} (${sum.toStringAsFixed(0)} EGP)'
+          : '${manager.name} declined distribution by ${target.pendingByName ?? 'Assistant'}'
+                '${cleanNote != null && cleanNote.isNotEmpty ? ' · $cleanNote' : ''}',
+      actorId: manager.uid,
+      actorName: manager.name,
+      actorRole: manager.role.label,
+      subjectId: target.pendingById,
+      amount: sum,
+      at: DateTime.now(),
+    );
+
+    await ref.update({
+      if (approve) 'trainerTargets': target.pendingTrainerTargets,
+      'distributionStatus': approve ? 'approved' : 'rejected',
+      'pendingTrainerTargets': <String, double>{},
+      'pendingById': FieldValue.delete(),
+      'pendingByName': FieldValue.delete(),
+      'pendingAt': FieldValue.delete(),
+      if (cleanNote != null && cleanNote.isNotEmpty)
+        'distributionNote': cleanNote
+      else
+        'distributionNote': FieldValue.delete(),
+      'events': FieldValue.arrayUnion([ev.toMap()]),
+      'updatedById': manager.uid,
+      'updatedByName': manager.name,
+      'updatedAt': FieldValue.serverTimestamp(),
     });
   });
 
@@ -116,6 +219,7 @@ class TargetsRepositoryImpl implements TargetsRepository {
     required String trainerId,
     required String trainerName,
     required double amount,
+    String? detail,
   }) async {
     if (amount <= 0 || branchId.isEmpty || trainerId.isEmpty) return;
     final now = DateTime.now();
@@ -126,6 +230,16 @@ class TargetsRepositoryImpl implements TargetsRepository {
     if (bSnap.exists) {
       branchName = (bSnap.data()?['name'] as String?) ?? branchName;
     }
+    final ev = TargetEvent(
+      action: 'revenue',
+      summary: detail ?? '$trainerName collected +${amount.toStringAsFixed(0)} EGP',
+      actorId: trainerId,
+      actorName: trainerName,
+      actorRole: 'Coach',
+      subjectId: trainerId,
+      amount: amount,
+      at: now,
+    );
     await ref.set({
       'branchId': branchId,
       'branchName': branchName,
@@ -133,6 +247,7 @@ class TargetsRepositoryImpl implements TargetsRepository {
       'month': now.month,
       'trainerNames': {trainerId: trainerName},
       'trainerAchieved': {trainerId: FieldValue.increment(amount)},
+      'events': FieldValue.arrayUnion([ev.toMap()]),
       'updatedAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
   }

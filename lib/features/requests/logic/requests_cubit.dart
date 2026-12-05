@@ -57,6 +57,8 @@ class RequestsCubit extends Cubit<RequestsState> {
     AppRequest request, {
     required bool approve,
     AppUser? coverTrainer,
+    int? packageSessions,
+    double? packagePrice,
     int? discountPct,
     String? note,
   }) async {
@@ -66,10 +68,45 @@ class RequestsCubit extends Cubit<RequestsState> {
       actor: _viewer,
       approve: approve,
       coverTrainer: coverTrainer,
+      packageSessions: packageSessions,
+      packagePrice: packagePrice,
       discountPct: discountPct,
       note: note,
     );
     _feedback(r, approve ? 'Approved' : 'Rejected');
+  }
+
+  Future<bool> submitJoinPayment({
+    required AppRequest request,
+    required PaymentMethod paymentMethod,
+    Uint8List? receiptBytes,
+  }) async {
+    emit(state.copyWith(busyId: request.id, message: null));
+    final r = await _repository.submitJoinPayment(
+      request: request,
+      actor: _viewer,
+      paymentMethod: paymentMethod,
+      receiptBytes: receiptBytes,
+    );
+    _feedback(r, 'Payment submitted · awaiting coach confirmation');
+    return r.isSuccess;
+  }
+
+  Future<bool> createCoachJoin({
+    required AppUser trainer,
+    required Client client,
+    required TrainingType trainingType,
+    String? note,
+  }) async {
+    final r = await _repository.createCoachJoinRequest(
+      trainer: trainer,
+      client: client,
+      actor: _viewer,
+      trainingType: trainingType,
+      note: note,
+    );
+    _feedback(r, 'Join request sent to ${trainer.name}');
+    return r.isSuccess;
   }
 
   Future<void> convertInstaPayToCash(AppRequest request, {String? note}) async {
@@ -109,6 +146,8 @@ class RequestsCubit extends Cubit<RequestsState> {
     required int packageSessions,
     required double packagePrice,
     required PaymentMethod paymentMethod,
+    String? trainerId,
+    String? trainerName,
     Uint8List? receiptBytes,
     String? note,
   }) async {
@@ -118,6 +157,8 @@ class RequestsCubit extends Cubit<RequestsState> {
       packageSessions: packageSessions,
       packagePrice: packagePrice,
       paymentMethod: paymentMethod,
+      trainerId: trainerId,
+      trainerName: trainerName,
       receiptBytes: receiptBytes,
       note: note,
     );

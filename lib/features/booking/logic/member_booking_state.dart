@@ -15,6 +15,7 @@ abstract class MemberBookingState with _$MemberBookingState {
     @Default(ViewStatus.initial) ViewStatus status,
     Client? client,
     AppUser? trainer,
+    @Default(<AppUser>[]) List<AppUser> trainers,
     required DateTime selectedDay,
     @Default(<DateTime>[]) List<DateTime> days,
     @Default(<TrainingSession>[]) List<TrainingSession> sessions,

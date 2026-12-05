@@ -1,7 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../../../../core/firebase/firestore_paths.dart';
-import '../../../../core/firebase/firestore_x.dart';
 import '../../../../core/utils/date_x.dart';
 import '../../../../core/utils/result.dart';
 import '../../../auth/data/models/app_user.dart';
@@ -70,11 +69,13 @@ class BookingRepositoryImpl implements BookingRepository {
     required int hour,
     required TrainingType type,
   }) => guard(() async {
-    if (!client.canBook) {
+    if (!client.canBookWith(trainer.uid)) {
+      final plan = client.planFor(trainer.uid);
+      final pending = plan?.subscriptionStatus.isPending ?? client.subscriptionStatus.isPending;
       throw Exception(
-        client.subscriptionStatus.isPending
-            ? 'Your account is awaiting coach activation.'
-            : 'No remaining sessions in your package. Please renew first.',
+        pending
+            ? 'Your subscription with ${trainer.firstName} is awaiting activation.'
+            : 'No remaining sessions with ${trainer.firstName}. Please renew first.',
       );
     }
     final day = DateX.parseDay(dayKey);
@@ -165,18 +166,28 @@ class BookingRepositoryImpl implements BookingRepository {
           'attendedIds': attendedIds,
           'completedAt': FieldValue.serverTimestamp(),
         });
-        // Award XP and deduct remaining package sessions once per member.
+        // Award XP and deduct remaining package sessions for this trainer once per member.
+        final tid = session.trainerId;
         for (final id in attendedIds.where((i) => !session.attendedIds.contains(i))) {
           final clientRef = _db.collection(FirestorePaths.clients).doc(id);
           final cSnap = await clientRef.get();
-          final pkg = FsX.integer(cSnap.data()?['packageSessions']) ?? 0;
-          final rem = FsX.integer(cSnap.data()?['remainingSessions']) ?? 0;
+          final client = Client.fromDoc(cSnap);
+          final plan = client.planFor(tid);
+          final pkg = plan?.packageSessions ?? client.packageSessions;
+          final rem = plan?.remainingSessions ?? client.remainingSessions;
           final nextRem = (rem - 1).clamp(0, 999);
+          final expired = pkg > 0 && nextRem == 0;
+          final syncPrimary = tid == client.trainerId;
+
           batch.update(clientRef, {
             'sessionsCompleted': FieldValue.increment(1),
             'xp': FieldValue.increment(Client.xpPerSession),
-            if (pkg > 0) 'remainingSessions': nextRem,
-            if (pkg > 0 && nextRem == 0) 'subscriptionStatus': SubscriptionStatus.expired.key,
+            if (client.coachPlans.containsKey(tid) && pkg > 0)
+              'coachPlans.$tid.remainingSessions': nextRem,
+            if (client.coachPlans.containsKey(tid) && expired)
+              'coachPlans.$tid.subscriptionStatus': SubscriptionStatus.expired.key,
+            if (syncPrimary && pkg > 0) 'remainingSessions': nextRem,
+            if (syncPrimary && expired) 'subscriptionStatus': SubscriptionStatus.expired.key,
           });
         }
         await batch.commit();

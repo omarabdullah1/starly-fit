@@ -1,8 +1,10 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/utils/result.dart';
+import '../../../core/utils/stream_x.dart';
 import '../../../core/utils/view_status.dart';
 import '../../auth/data/models/app_user.dart';
 import '../../booking/data/repositories/booking_repository.dart';
@@ -10,7 +12,7 @@ import '../../clients/data/repositories/clients_repository.dart';
 import '../../team/data/repositories/team_repository.dart';
 import 'member_home_state.dart';
 
-/// Member lobby data: profile, coach, sessions and progress history.
+/// Member lobby data: profile, subscribed coaches, sessions and progress history.
 class MemberHomeCubit extends Cubit<MemberHomeState> {
   MemberHomeCubit({
     required ClientsRepository clients,
@@ -26,9 +28,11 @@ class MemberHomeCubit extends Cubit<MemberHomeState> {
     }
     _subs.addAll([
       clients.watchClient(id).listen((c) {
-        final changed = c?.trainerId != state.client?.trainerId;
+        final oldIds = state.client?.allTrainerIds ?? const <String>[];
+        final newIds = c?.allTrainerIds ?? const <String>[];
+        final changed = !listEquals(oldIds, newIds);
         emit(state.copyWith(client: c, status: ViewStatus.ready));
-        if (c != null && changed) _watchTrainer(c.trainerId);
+        if (c != null && (changed || _trainerSub == null)) _watchTrainers(newIds);
       }, onError: _onError),
       booking
           .watchClientSessions(id)
@@ -44,11 +48,19 @@ class MemberHomeCubit extends Cubit<MemberHomeState> {
   void _onError(Object e) =>
       emit(state.copyWith(status: ViewStatus.failure, error: readableError(e)));
 
-  void _watchTrainer(String id) {
+  void _watchTrainers(List<String> ids) {
     _trainerSub?.cancel();
-    _trainerSub = _team
-        .watchUser(id)
-        .listen((t) => emit(state.copyWith(trainer: t)), onError: (_) {});
+    if (ids.isEmpty) {
+      emit(state.copyWith(trainer: null, trainers: const []));
+      return;
+    }
+    _trainerSub = StreamX.combineAll<AppUser>([
+      for (final id in ids)
+        _team.watchUser(id).map((t) => t == null ? const <AppUser>[] : <AppUser>[t]),
+    ]).listen((lists) {
+      final resolved = lists.expand((l) => l).toList();
+      emit(state.copyWith(trainers: resolved, trainer: resolved.firstOrNull));
+    }, onError: (_) {});
   }
 
   @override

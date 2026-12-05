@@ -1,6 +1,10 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../core/di/injection.dart';
 import '../../../../core/session/session_store.dart';
@@ -8,6 +12,7 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../../core/utils/date_x.dart';
 import '../../../../core/utils/view_status.dart';
+import '../../../../core/widgets/hud_card.dart';
 import '../../../../core/widgets/hud_common.dart';
 import '../../../../core/widgets/hud_toggle.dart';
 import '../../../../core/widgets/neon_button.dart';
@@ -16,6 +21,7 @@ import '../../../booking/data/models/training_session.dart';
 import '../../../booking/data/repositories/booking_repository.dart';
 import '../../../clients/data/models/client.dart';
 import '../../../clients/data/models/subscription_package.dart';
+import '../../../targets/data/repositories/targets_repository.dart';
 import '../../../team/data/repositories/team_repository.dart';
 import '../../data/models/app_request.dart';
 import '../../data/models/request_policy.dart';
@@ -85,18 +91,31 @@ class RequestsScreen extends StatelessWidget {
                         final r = list[i];
                         final memberStep = r.status == RequestStatus.pendingMember;
                         final renewalStep = r.type == RequestType.subscriptionRenewal;
+                        final isJoin = r.type == RequestType.coachJoin;
+                        final approveText = isJoin
+                            ? (r.status == RequestStatus.pendingMember && r.coachAccepted
+                                  ? 'CHOOSE PAYMENT'
+                                  : r.coachAccepted
+                                  ? 'CONFIRM PAYMENT'
+                                  : 'ACCEPT & SET PLAN')
+                            : memberStep
+                            ? 'JOIN GROUP'
+                            : renewalStep
+                            ? 'CONFIRM & ACTIVATE'
+                            : 'APPROVE';
+                        final rejectText = isJoin
+                            ? 'DECLINE'
+                            : memberStep
+                            ? 'NO THANKS'
+                            : 'DECLINE';
                         return RequestCard(
                           request: r,
                           canAct: RequestPolicy.canAct(r, viewer),
                           canCancel: RequestPolicy.canCancel(r, viewer),
                           canConvertToCash: RequestPolicy.canConvertInstaPayToCash(r, viewer),
                           busy: state.busyId == r.id,
-                          approveLabel: memberStep
-                              ? 'JOIN GROUP'
-                              : renewalStep
-                              ? 'CONFIRM & ACTIVATE'
-                              : 'APPROVE',
-                          rejectLabel: memberStep ? 'NO THANKS' : 'DECLINE',
+                          approveLabel: approveText,
+                          rejectLabel: rejectText,
                           onApprove: () => _approve(context, cubit, r, viewer),
                           onReject: () => _reject(context, cubit, r),
                           onConvertToCash: () => _convertToCash(context, cubit, r),
@@ -143,6 +162,22 @@ class RequestsScreen extends StatelessWidget {
     AppRequest r,
     AppUser viewer,
   ) async {
+    if (r.type == RequestType.coachJoin) {
+      if (r.status == RequestStatus.pendingTrainer && !r.coachAccepted) {
+        await _approveCoachJoinStage1(context, cubit, r, viewer);
+      } else if (r.status == RequestStatus.pendingMember && r.coachAccepted) {
+        await _memberSelectJoinPayment(context, cubit, r);
+      } else if (r.status == RequestStatus.pendingTrainer && r.coachAccepted) {
+        await _approveRenewal(
+          context,
+          cubit,
+          r,
+          viewer,
+          title: 'CONFIRM JOIN PAYMENT',
+        );
+      }
+      return;
+    }
     if (r.type == RequestType.subscriptionRenewal) {
       await _approveRenewal(context, cubit, r, viewer);
       return;
@@ -193,12 +228,323 @@ class RequestsScreen extends StatelessWidget {
     }
   }
 
-  Future<void> _approveRenewal(
+  Future<void> _approveCoachJoinStage1(
     BuildContext context,
     RequestsCubit cubit,
     AppRequest r,
     AppUser viewer,
   ) async {
+    final config = await getIt<TargetsRepository>().fetchAppConfig();
+    if (!context.mounted) return;
+    final trainingType = TrainingType.fromKey(r.sessionType);
+    int sessions = 8;
+    int discount = 0;
+    final can15 = viewer.discount15Unlocked || viewer.role.isDirector;
+
+    final confirmed = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) {
+          final basePrice = config.priceFor(sessions, trainingType);
+          final finalAmount = GymAppConfig.discounted(basePrice, discount);
+          return Padding(
+            padding: EdgeInsets.fromLTRB(
+              20.w,
+              20.h,
+              20.w,
+              MediaQuery.viewInsetsOf(ctx).bottom + 24.h,
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('ACCEPT MEMBER & SET PACKAGE', style: AppTypography.hudHeadline),
+                  SizedBox(height: 4.h),
+                  Text(
+                    '${r.clientName ?? 'Member'} · ${trainingType.label}',
+                    style: AppTypography.subtitle,
+                  ),
+                  SizedBox(height: 12.h),
+                  Text('SELECT PACKAGE (SESSIONS)', style: AppTypography.hudLabel),
+                  SizedBox(height: 6.h),
+                  Wrap(
+                    spacing: 8.w,
+                    runSpacing: 6.h,
+                    children: [
+                      for (final c in kPackageSessions)
+                        ChoiceChip(
+                          label: Text(
+                            '$c Sessions · ${config.priceFor(c, trainingType).toStringAsFixed(0)} EGP',
+                          ),
+                          selected: sessions == c,
+                          onSelected: (_) => setSheet(() => sessions = c),
+                        ),
+                    ],
+                  ),
+                  SizedBox(height: 12.h),
+                  Text('DISCOUNT TIER', style: AppTypography.hudLabel),
+                  SizedBox(height: 6.h),
+                  Wrap(
+                    spacing: 6.w,
+                    children: [
+                      for (final d in kDiscountTiers)
+                        ChoiceChip(
+                          label: Text(d == 15 && !can15 ? '15% 🔒' : '$d%'),
+                          selected: discount == d,
+                          onSelected: (_) async {
+                            if (d == 15 && !can15) {
+                              await cubit.createDiscountUnlock();
+                              return;
+                            }
+                            setSheet(() => discount = d);
+                          },
+                        ),
+                    ],
+                  ),
+                  SizedBox(height: 14.h),
+                  HudCard(
+                    highlighted: true,
+                    child: Row(
+                      children: [
+                        Text('TOTAL DUE', style: AppTypography.hudLabel),
+                        const Spacer(),
+                        Text(
+                          '${finalAmount.toStringAsFixed(0)} EGP',
+                          style: AppTypography.number.copyWith(color: AppColors.primary),
+                        ),
+                      ],
+                    ),
+                  ),
+                  SizedBox(height: 14.h),
+                  NeonButton(
+                    label: 'Accept & Send to Member',
+                    icon: Icons.check_circle_outline_rounded,
+                    onPressed: () => Navigator.pop(ctx, true),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    if (confirmed == true) {
+      await cubit.decide(
+        r,
+        approve: true,
+        packageSessions: sessions,
+        packagePrice: config.priceFor(sessions, trainingType),
+        discountPct: discount,
+      );
+    }
+  }
+
+  Future<void> _memberSelectJoinPayment(
+    BuildContext context,
+    RequestsCubit cubit,
+    AppRequest r,
+  ) async {
+    final config = await getIt<TargetsRepository>().fetchAppConfig();
+    if (!context.mounted) return;
+    final picker = ImagePicker();
+    PaymentMethod method = PaymentMethod.cash;
+    Uint8List? receiptBytes;
+
+    final confirmed = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) {
+          final due = r.finalAmount ?? r.packagePrice ?? 0;
+          return Padding(
+            padding: EdgeInsets.fromLTRB(
+              20.w,
+              20.h,
+              20.w,
+              MediaQuery.viewInsetsOf(ctx).bottom + 24.h,
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('CHOOSE PAYMENT METHOD', style: AppTypography.hudHeadline),
+                  SizedBox(height: 4.h),
+                  Text(
+                    'Coach ${r.trainerName ?? '-'} accepted · ${r.packageSessions ?? 0} sessions · ${due.toStringAsFixed(0)} EGP',
+                    style: AppTypography.subtitle,
+                  ),
+                  SizedBox(height: 14.h),
+                  for (final m in PaymentMethod.values)
+                    Padding(
+                      padding: EdgeInsets.only(bottom: 8.h),
+                      child: Opacity(
+                        opacity: m.isAvailable ? 1.0 : 0.48,
+                        child: HudCard(
+                          highlighted: method == m && m.isAvailable,
+                          onTap: m.isAvailable ? () => setSheet(() => method = m) : null,
+                          padding: EdgeInsets.all(12.r),
+                          child: Row(
+                            children: [
+                              Icon(
+                                switch (m) {
+                                  PaymentMethod.cash => Icons.payments_rounded,
+                                  PaymentMethod.instapay => Icons.account_balance_wallet_rounded,
+                                  PaymentMethod.starlyPass => Icons.qr_code_2_rounded,
+                                },
+                                color: m.isAvailable ? AppColors.primary : AppColors.textHint,
+                              ),
+                              SizedBox(width: 12.w),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(m.label, style: AppTypography.title.copyWith(fontSize: 15)),
+                                    Text(
+                                      switch (m) {
+                                        PaymentMethod.cash =>
+                                          'Pay in cash & your coach confirms',
+                                        PaymentMethod.instapay =>
+                                          'Pay via InstaPay link & upload screenshot',
+                                        PaymentMethod.starlyPass =>
+                                          'غير متاح حاليا · Digital gym pass coming soon',
+                                      },
+                                      style: AppTypography.caption,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              if (!m.isAvailable)
+                                const HudBadge(text: 'غير متاح حاليا', color: AppColors.danger)
+                              else if (method == m)
+                                const Icon(Icons.check_circle_rounded, color: AppColors.primary)
+                              else
+                                const Icon(
+                                  Icons.radio_button_unchecked_rounded,
+                                  color: AppColors.textHint,
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  if (method == PaymentMethod.instapay) ...[
+                    SizedBox(height: 6.h),
+                    HudCard(
+                      highlighted: true,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('DIRECTOR INSTAPAY ACCOUNT', style: AppTypography.hudLabel),
+                          SizedBox(height: 4.h),
+                          if (config.instapayAccountName.isNotEmpty)
+                            Text(config.instapayAccountName, style: AppTypography.title),
+                          Text(
+                            config.instapayLink.isEmpty
+                                ? 'Link not configured yet. Ask your Director.'
+                                : config.instapayLink,
+                            style: AppTypography.bodyMedium.copyWith(color: AppColors.primary),
+                          ),
+                          SizedBox(height: 10.h),
+                          NeonButton(
+                            label: 'Open InstaPay Link',
+                            icon: Icons.open_in_new_rounded,
+                            variant: NeonVariant.ghost,
+                            onPressed: () async {
+                              final raw = config.instapayLink.trim();
+                              if (raw.isEmpty) {
+                                showHudSnack(
+                                  ctx,
+                                  'InstaPay link not configured by Director yet.',
+                                  error: true,
+                                );
+                                return;
+                              }
+                              final uri = Uri.tryParse(
+                                raw.startsWith('http') ? raw : 'https://$raw',
+                              );
+                              if (uri == null ||
+                                  !await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+                                if (ctx.mounted) {
+                                  showHudSnack(ctx, 'Could not open InstaPay link.', error: true);
+                                }
+                              }
+                            },
+                          ),
+                          SizedBox(height: 10.h),
+                          if (receiptBytes != null) ...[
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(10.r),
+                              child: Image.memory(
+                                receiptBytes!,
+                                height: 150.h,
+                                width: double.infinity,
+                                fit: BoxFit.cover,
+                              ),
+                            ),
+                            SizedBox(height: 8.h),
+                          ],
+                          NeonButton(
+                            label: receiptBytes == null
+                                ? 'Upload InstaPay Screenshot'
+                                : 'Change Screenshot',
+                            icon: Icons.add_photo_alternate_rounded,
+                            variant: NeonVariant.ghost,
+                            onPressed: () async {
+                              final file = await picker.pickImage(
+                                source: ImageSource.gallery,
+                                imageQuality: 80,
+                              );
+                              if (file == null) return;
+                              final bytes = await file.readAsBytes();
+                              setSheet(() => receiptBytes = bytes);
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  SizedBox(height: 14.h),
+                  NeonButton(
+                    label: 'Confirm Payment Selection',
+                    icon: Icons.send_rounded,
+                    onPressed: () {
+                      if (method == PaymentMethod.instapay && receiptBytes == null) {
+                        showHudSnack(
+                          ctx,
+                          'Please upload your InstaPay transfer screenshot.',
+                          error: true,
+                        );
+                        return;
+                      }
+                      Navigator.pop(ctx, true);
+                    },
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    if (confirmed == true) {
+      await cubit.submitJoinPayment(
+        request: r,
+        paymentMethod: method,
+        receiptBytes: receiptBytes,
+      );
+    }
+  }
+
+  Future<void> _approveRenewal(
+    BuildContext context,
+    RequestsCubit cubit,
+    AppRequest r,
+    AppUser viewer, {
+    String title = 'CONFIRM RENEWAL',
+  }) async {
     int discount = r.discountPct;
     final can15 = viewer.discount15Unlocked || viewer.role.isDirector;
     final basePrice = r.packagePrice ?? 0;
@@ -209,7 +555,7 @@ class RequestsScreen extends StatelessWidget {
         builder: (ctx, setDlg) {
           final finalAmount = GymAppConfig.discounted(basePrice, discount);
           return AlertDialog(
-            title: Text('CONFIRM RENEWAL', style: AppTypography.hudTitle),
+            title: Text(title, style: AppTypography.hudTitle),
             content: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -259,7 +605,7 @@ class RequestsScreen extends StatelessWidget {
   }
 
   Future<void> _reject(BuildContext context, RequestsCubit cubit, AppRequest r) async {
-    if (r.status == RequestStatus.pendingMember) {
+    if (r.status == RequestStatus.pendingMember && r.type != RequestType.coachJoin) {
       final ok = await confirmHud(
         context,
         title: 'Decline the group',

@@ -45,6 +45,86 @@ enum SubscriptionStatus {
   };
 }
 
+/// Per-coach subscription snapshot stored inside `clients/{id}.coachPlans[trainerId]`.
+class CoachSubscription extends Equatable {
+  const CoachSubscription({
+    required this.trainerId,
+    this.trainerName,
+    this.branchId,
+    this.subscriptionStatus = SubscriptionStatus.active,
+    this.trainingType = TrainingType.oneToOne,
+    this.packageSessions = 0,
+    this.remainingSessions = 0,
+    this.packagePrice = 0,
+    this.discountPct = 0,
+    this.paidAmount = 0,
+    this.paymentMethod,
+    this.activatedAt,
+  });
+
+  final String trainerId;
+  final String? trainerName;
+  final String? branchId;
+  final SubscriptionStatus subscriptionStatus;
+  final TrainingType trainingType;
+  final int packageSessions;
+  final int remainingSessions;
+  final double packagePrice;
+  final int discountPct;
+  final double paidAmount;
+  final String? paymentMethod;
+  final DateTime? activatedAt;
+
+  bool get canBook =>
+      subscriptionStatus.isActive && (packageSessions == 0 || remainingSessions > 0);
+
+  factory CoachSubscription.fromMap(String trainerId, Map<String, dynamic> m) => CoachSubscription(
+    trainerId: trainerId,
+    trainerName: FsX.strOrNull(m['trainerName']),
+    branchId: FsX.strOrNull(m['branchId']),
+    subscriptionStatus: SubscriptionStatus.fromKey(m['subscriptionStatus'] as String?),
+    trainingType: TrainingType.fromKey(m['trainingType'] as String?),
+    packageSessions: FsX.integer(m['packageSessions']) ?? 0,
+    remainingSessions: FsX.integer(m['remainingSessions']) ?? 0,
+    packagePrice: FsX.dbl(m['packagePrice']) ?? 0,
+    discountPct: FsX.integer(m['discountPct']) ?? 0,
+    paidAmount: FsX.dbl(m['paidAmount']) ?? 0,
+    paymentMethod: FsX.strOrNull(m['paymentMethod']),
+    activatedAt: FsX.date(m['activatedAt']),
+  );
+
+  Map<String, dynamic> toMap() => FsX.compact({
+    'trainerId': trainerId,
+    'trainerName': trainerName,
+    'branchId': branchId,
+    'subscriptionStatus': subscriptionStatus.key,
+    'trainingType': trainingType.key,
+    'packageSessions': packageSessions,
+    'remainingSessions': remainingSessions,
+    'packagePrice': packagePrice,
+    'discountPct': discountPct,
+    'paidAmount': paidAmount,
+    'paymentMethod': paymentMethod,
+    'activatedAt': FsX.ts(activatedAt),
+  });
+
+  @override
+  List<Object?> get props => [
+    trainerId,
+    trainerName,
+    branchId,
+    subscriptionStatus,
+    trainingType,
+    packageSessions,
+    remainingSessions,
+    packagePrice,
+    discountPct,
+    paidAmount,
+    paymentMethod,
+    activatedAt,
+  ];
+}
+
 /// Member (gym client) record at `clients/{id}`.
 class Client extends Equatable {
   const Client({
@@ -53,6 +133,8 @@ class Client extends Equatable {
     required this.phone,
     required this.trainerId,
     required this.branchId,
+    this.trainerIds = const [],
+    this.coachPlans = const {},
     this.trainerName,
     this.age,
     this.gender = Gender.male,
@@ -88,6 +170,8 @@ class Client extends Equatable {
   final String phone;
   final String trainerId;
   final String? trainerName;
+  final List<String> trainerIds;
+  final Map<String, CoachSubscription> coachPlans;
   final String branchId;
   final int? age;
   final Gender gender;
@@ -106,7 +190,7 @@ class Client extends Equatable {
   /// Firebase Auth uid of the member login.
   final String? authUid;
 
-  // Subscription & QR state.
+  // Subscription & QR state (primary / fallback).
   final SubscriptionStatus subscriptionStatus;
   final int packageSessions;
   final int remainingSessions;
@@ -133,7 +217,56 @@ class Client extends Equatable {
   static const int xpPerMetric = 20;
 
   bool get hasAccount => authUid != null && authUid!.isNotEmpty;
+
+  /// All coaches associated with this member (active or legacy primary).
+  List<String> get allTrainerIds {
+    final set = <String>{
+      ...trainerIds.where((e) => e.isNotEmpty),
+      ...coachPlans.keys.where((e) => e.isNotEmpty),
+      if (trainerId.isNotEmpty && subscriptionStatus.isActive) trainerId,
+    };
+    return set.toList();
+  }
+
+  /// Subscription details for a specific [tid] (falls back to top-level for legacy docs).
+  CoachSubscription? planFor(String tid) {
+    final p = coachPlans[tid];
+    if (p != null) return p;
+    if (tid == trainerId && tid.isNotEmpty) {
+      return CoachSubscription(
+        trainerId: trainerId,
+        trainerName: trainerName,
+        branchId: branchId,
+        subscriptionStatus: subscriptionStatus,
+        trainingType: trainingType,
+        packageSessions: packageSessions,
+        remainingSessions: remainingSessions,
+        packagePrice: packagePrice,
+        discountPct: discountPct,
+        paidAmount: paidAmount,
+        paymentMethod: paymentMethod,
+        activatedAt: activatedAt,
+      );
+    }
+    return null;
+  }
+
+  List<CoachSubscription> get allPlans {
+    if (coachPlans.isNotEmpty) return coachPlans.values.toList();
+    if (trainerId.isNotEmpty && subscriptionStatus.isActive) {
+      return [planFor(trainerId)!];
+    }
+    return const [];
+  }
+
   bool get canBook => subscriptionStatus.isActive && (packageSessions == 0 || remainingSessions > 0);
+
+  bool canBookWith(String tid) {
+    final p = planFor(tid);
+    if (p != null) return p.canBook;
+    return tid == trainerId && canBook;
+  }
+
   int get level => xp ~/ xpPerLevel + 1;
   int get xpInLevel => xp % xpPerLevel;
 
@@ -145,12 +278,24 @@ class Client extends Equatable {
 
   factory Client.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
     final m = doc.data() ?? const {};
+    final rawPlans = FsX.map(m['coachPlans']);
+    final plans = <String, CoachSubscription>{};
+    for (final entry in rawPlans.entries) {
+      if (entry.value is Map) {
+        plans[entry.key] = CoachSubscription.fromMap(
+          entry.key,
+          Map<String, dynamic>.from(entry.value as Map),
+        );
+      }
+    }
     return Client(
       id: doc.id,
       name: FsX.str(m['name'], 'Member'),
       phone: FsX.str(m['phone']),
       trainerId: FsX.str(m['trainerId']),
       trainerName: FsX.strOrNull(m['trainerName']),
+      trainerIds: FsX.strList(m['trainerIds']),
+      coachPlans: plans,
       branchId: FsX.str(m['branchId']),
       age: FsX.integer(m['age']),
       gender: Gender.fromKey(m['gender'] as String?),
@@ -208,6 +353,8 @@ class Client extends Equatable {
     phone,
     trainerId,
     trainerName,
+    trainerIds,
+    coachPlans,
     branchId,
     age,
     gender,

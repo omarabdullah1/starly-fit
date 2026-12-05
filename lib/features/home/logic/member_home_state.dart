@@ -16,6 +16,7 @@ abstract class MemberHomeState with _$MemberHomeState {
     @Default(ViewStatus.initial) ViewStatus status,
     Client? client,
     AppUser? trainer,
+    @Default(<AppUser>[]) List<AppUser> trainers,
     @Default(<TrainingSession>[]) List<TrainingSession> sessions,
     @Default(<BodyMetric>[]) List<BodyMetric> metrics,
     String? error,

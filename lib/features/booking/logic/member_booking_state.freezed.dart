@@ -15,7 +15,7 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$MemberBookingState {
 
- ViewStatus get status; Client? get client; AppUser? get trainer; DateTime get selectedDay; List<DateTime> get days; List<TrainingSession> get sessions;/// Every session the member holds a spot in (any trainer).
+ ViewStatus get status; Client? get client; AppUser? get trainer; List<AppUser> get trainers; DateTime get selectedDay; List<DateTime> get days; List<TrainingSession> get sessions;/// Every session the member holds a spot in (any trainer).
  List<TrainingSession> get mySessions;/// Off-day requests still in progress.
  List<AppRequest> get pendingRequests; List<HourSlot> get slots;/// Hour currently being booked / cancelled.
  int? get busyHour; String? get message; bool get messageIsError; String? get error;
@@ -30,20 +30,20 @@ $MemberBookingStateCopyWith<MemberBookingState> get copyWith => _$MemberBookingS
 @override
 bool operator ==(Object other) {
   final _this = this as MemberBookingState;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is MemberBookingState&&(identical(other.status, _this.status) || other.status == _this.status)&&(identical(other.client, _this.client) || other.client == _this.client)&&(identical(other.trainer, _this.trainer) || other.trainer == _this.trainer)&&(identical(other.selectedDay, _this.selectedDay) || other.selectedDay == _this.selectedDay)&&const DeepCollectionEquality().equals(other.days, _this.days)&&const DeepCollectionEquality().equals(other.sessions, _this.sessions)&&const DeepCollectionEquality().equals(other.mySessions, _this.mySessions)&&const DeepCollectionEquality().equals(other.pendingRequests, _this.pendingRequests)&&const DeepCollectionEquality().equals(other.slots, _this.slots)&&(identical(other.busyHour, _this.busyHour) || other.busyHour == _this.busyHour)&&(identical(other.message, _this.message) || other.message == _this.message)&&(identical(other.messageIsError, _this.messageIsError) || other.messageIsError == _this.messageIsError)&&(identical(other.error, _this.error) || other.error == _this.error));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is MemberBookingState&&(identical(other.status, _this.status) || other.status == _this.status)&&(identical(other.client, _this.client) || other.client == _this.client)&&(identical(other.trainer, _this.trainer) || other.trainer == _this.trainer)&&const DeepCollectionEquality().equals(other.trainers, _this.trainers)&&(identical(other.selectedDay, _this.selectedDay) || other.selectedDay == _this.selectedDay)&&const DeepCollectionEquality().equals(other.days, _this.days)&&const DeepCollectionEquality().equals(other.sessions, _this.sessions)&&const DeepCollectionEquality().equals(other.mySessions, _this.mySessions)&&const DeepCollectionEquality().equals(other.pendingRequests, _this.pendingRequests)&&const DeepCollectionEquality().equals(other.slots, _this.slots)&&(identical(other.busyHour, _this.busyHour) || other.busyHour == _this.busyHour)&&(identical(other.message, _this.message) || other.message == _this.message)&&(identical(other.messageIsError, _this.messageIsError) || other.messageIsError == _this.messageIsError)&&(identical(other.error, _this.error) || other.error == _this.error));
 }
 
 
 @override
 int get hashCode {
   final _this = this as MemberBookingState;
-  return Object.hash(runtimeType,_this.status,_this.client,_this.trainer,_this.selectedDay,const DeepCollectionEquality().hash(_this.days),const DeepCollectionEquality().hash(_this.sessions),const DeepCollectionEquality().hash(_this.mySessions),const DeepCollectionEquality().hash(_this.pendingRequests),const DeepCollectionEquality().hash(_this.slots),_this.busyHour,_this.message,_this.messageIsError,_this.error);
+  return Object.hash(runtimeType,_this.status,_this.client,_this.trainer,const DeepCollectionEquality().hash(_this.trainers),_this.selectedDay,const DeepCollectionEquality().hash(_this.days),const DeepCollectionEquality().hash(_this.sessions),const DeepCollectionEquality().hash(_this.mySessions),const DeepCollectionEquality().hash(_this.pendingRequests),const DeepCollectionEquality().hash(_this.slots),_this.busyHour,_this.message,_this.messageIsError,_this.error);
 }
 
 @override
 String toString() {
   final _this = this as MemberBookingState;
-  return 'MemberBookingState(status: ${_this.status}, client: ${_this.client}, trainer: ${_this.trainer}, selectedDay: ${_this.selectedDay}, days: ${_this.days}, sessions: ${_this.sessions}, mySessions: ${_this.mySessions}, pendingRequests: ${_this.pendingRequests}, slots: ${_this.slots}, busyHour: ${_this.busyHour}, message: ${_this.message}, messageIsError: ${_this.messageIsError}, error: ${_this.error})';
+  return 'MemberBookingState(status: ${_this.status}, client: ${_this.client}, trainer: ${_this.trainer}, trainers: ${_this.trainers}, selectedDay: ${_this.selectedDay}, days: ${_this.days}, sessions: ${_this.sessions}, mySessions: ${_this.mySessions}, pendingRequests: ${_this.pendingRequests}, slots: ${_this.slots}, busyHour: ${_this.busyHour}, message: ${_this.message}, messageIsError: ${_this.messageIsError}, error: ${_this.error})';
 }
 
 
@@ -54,7 +54,7 @@ abstract mixin class $MemberBookingStateCopyWith<$Res>  {
   factory $MemberBookingStateCopyWith(MemberBookingState value, $Res Function(MemberBookingState) _then) = _$MemberBookingStateCopyWithImpl;
 @useResult
 $Res call({
- ViewStatus status, Client? client, AppUser? trainer, DateTime selectedDay, List<DateTime> days, List<TrainingSession> sessions, List<TrainingSession> mySessions, List<AppRequest> pendingRequests, List<HourSlot> slots, int? busyHour, String? message, bool messageIsError, String? error
+ ViewStatus status, Client? client, AppUser? trainer, List<AppUser> trainers, DateTime selectedDay, List<DateTime> days, List<TrainingSession> sessions, List<TrainingSession> mySessions, List<AppRequest> pendingRequests, List<HourSlot> slots, int? busyHour, String? message, bool messageIsError, String? error
 });
 
 
@@ -71,12 +71,13 @@ class _$MemberBookingStateCopyWithImpl<$Res>
 
 /// Create a copy of MemberBookingState
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? status = null,Object? client = freezed,Object? trainer = freezed,Object? selectedDay = null,Object? days = null,Object? sessions = null,Object? mySessions = null,Object? pendingRequests = null,Object? slots = null,Object? busyHour = freezed,Object? message = freezed,Object? messageIsError = null,Object? error = freezed,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? status = null,Object? client = freezed,Object? trainer = freezed,Object? trainers = null,Object? selectedDay = null,Object? days = null,Object? sessions = null,Object? mySessions = null,Object? pendingRequests = null,Object? slots = null,Object? busyHour = freezed,Object? message = freezed,Object? messageIsError = null,Object? error = freezed,}) {
   return _then(MemberBookingState(
 status: null == status ? _self.status : status // ignore: cast_nullable_to_non_nullable
 as ViewStatus,client: freezed == client ? _self.client : client // ignore: cast_nullable_to_non_nullable
 as Client?,trainer: freezed == trainer ? _self.trainer : trainer // ignore: cast_nullable_to_non_nullable
-as AppUser?,selectedDay: null == selectedDay ? _self.selectedDay : selectedDay // ignore: cast_nullable_to_non_nullable
+as AppUser?,trainers: null == trainers ? _self.trainers : trainers // ignore: cast_nullable_to_non_nullable
+as List<AppUser>,selectedDay: null == selectedDay ? _self.selectedDay : selectedDay // ignore: cast_nullable_to_non_nullable
 as DateTime,days: null == days ? _self.days : days // ignore: cast_nullable_to_non_nullable
 as List<DateTime>,sessions: null == sessions ? _self.sessions : sessions // ignore: cast_nullable_to_non_nullable
 as List<TrainingSession>,mySessions: null == mySessions ? _self.mySessions : mySessions // ignore: cast_nullable_to_non_nullable
@@ -171,10 +172,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( ViewStatus status,  Client? client,  AppUser? trainer,  DateTime selectedDay,  List<DateTime> days,  List<TrainingSession> sessions,  List<TrainingSession> mySessions,  List<AppRequest> pendingRequests,  List<HourSlot> slots,  int? busyHour,  String? message,  bool messageIsError,  String? error)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( ViewStatus status,  Client? client,  AppUser? trainer,  List<AppUser> trainers,  DateTime selectedDay,  List<DateTime> days,  List<TrainingSession> sessions,  List<TrainingSession> mySessions,  List<AppRequest> pendingRequests,  List<HourSlot> slots,  int? busyHour,  String? message,  bool messageIsError,  String? error)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _MemberBookingState() when $default != null:
-return $default(_that.status,_that.client,_that.trainer,_that.selectedDay,_that.days,_that.sessions,_that.mySessions,_that.pendingRequests,_that.slots,_that.busyHour,_that.message,_that.messageIsError,_that.error);case _:
+return $default(_that.status,_that.client,_that.trainer,_that.trainers,_that.selectedDay,_that.days,_that.sessions,_that.mySessions,_that.pendingRequests,_that.slots,_that.busyHour,_that.message,_that.messageIsError,_that.error);case _:
   return orElse();
 
 }
@@ -192,10 +193,10 @@ return $default(_that.status,_that.client,_that.trainer,_that.selectedDay,_that.
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( ViewStatus status,  Client? client,  AppUser? trainer,  DateTime selectedDay,  List<DateTime> days,  List<TrainingSession> sessions,  List<TrainingSession> mySessions,  List<AppRequest> pendingRequests,  List<HourSlot> slots,  int? busyHour,  String? message,  bool messageIsError,  String? error)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( ViewStatus status,  Client? client,  AppUser? trainer,  List<AppUser> trainers,  DateTime selectedDay,  List<DateTime> days,  List<TrainingSession> sessions,  List<TrainingSession> mySessions,  List<AppRequest> pendingRequests,  List<HourSlot> slots,  int? busyHour,  String? message,  bool messageIsError,  String? error)  $default,) {final _that = this;
 switch (_that) {
 case _MemberBookingState():
-return $default(_that.status,_that.client,_that.trainer,_that.selectedDay,_that.days,_that.sessions,_that.mySessions,_that.pendingRequests,_that.slots,_that.busyHour,_that.message,_that.messageIsError,_that.error);case _:
+return $default(_that.status,_that.client,_that.trainer,_that.trainers,_that.selectedDay,_that.days,_that.sessions,_that.mySessions,_that.pendingRequests,_that.slots,_that.busyHour,_that.message,_that.messageIsError,_that.error);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -212,10 +213,10 @@ return $default(_that.status,_that.client,_that.trainer,_that.selectedDay,_that.
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( ViewStatus status,  Client? client,  AppUser? trainer,  DateTime selectedDay,  List<DateTime> days,  List<TrainingSession> sessions,  List<TrainingSession> mySessions,  List<AppRequest> pendingRequests,  List<HourSlot> slots,  int? busyHour,  String? message,  bool messageIsError,  String? error)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( ViewStatus status,  Client? client,  AppUser? trainer,  List<AppUser> trainers,  DateTime selectedDay,  List<DateTime> days,  List<TrainingSession> sessions,  List<TrainingSession> mySessions,  List<AppRequest> pendingRequests,  List<HourSlot> slots,  int? busyHour,  String? message,  bool messageIsError,  String? error)?  $default,) {final _that = this;
 switch (_that) {
 case _MemberBookingState() when $default != null:
-return $default(_that.status,_that.client,_that.trainer,_that.selectedDay,_that.days,_that.sessions,_that.mySessions,_that.pendingRequests,_that.slots,_that.busyHour,_that.message,_that.messageIsError,_that.error);case _:
+return $default(_that.status,_that.client,_that.trainer,_that.trainers,_that.selectedDay,_that.days,_that.sessions,_that.mySessions,_that.pendingRequests,_that.slots,_that.busyHour,_that.message,_that.messageIsError,_that.error);case _:
   return null;
 
 }
@@ -227,12 +228,19 @@ return $default(_that.status,_that.client,_that.trainer,_that.selectedDay,_that.
 
 
 class _MemberBookingState implements MemberBookingState {
-  const _MemberBookingState({this.status = ViewStatus.initial, this.client, this.trainer, required this.selectedDay,  List<DateTime> days = const <DateTime>[],  List<TrainingSession> sessions = const <TrainingSession>[],  List<TrainingSession> mySessions = const <TrainingSession>[],  List<AppRequest> pendingRequests = const <AppRequest>[],  List<HourSlot> slots = const <HourSlot>[], this.busyHour, this.message, this.messageIsError = false, this.error}): _days = days,_sessions = sessions,_mySessions = mySessions,_pendingRequests = pendingRequests,_slots = slots;
+  const _MemberBookingState({this.status = ViewStatus.initial, this.client, this.trainer,  List<AppUser> trainers = const <AppUser>[], required this.selectedDay,  List<DateTime> days = const <DateTime>[],  List<TrainingSession> sessions = const <TrainingSession>[],  List<TrainingSession> mySessions = const <TrainingSession>[],  List<AppRequest> pendingRequests = const <AppRequest>[],  List<HourSlot> slots = const <HourSlot>[], this.busyHour, this.message, this.messageIsError = false, this.error}): _trainers = trainers,_days = days,_sessions = sessions,_mySessions = mySessions,_pendingRequests = pendingRequests,_slots = slots;
   
 
 @override@JsonKey() final  ViewStatus status;
 @override final  Client? client;
 @override final  AppUser? trainer;
+ final  List<AppUser> _trainers;
+@override@JsonKey() List<AppUser> get trainers {
+  if (_trainers is EqualUnmodifiableListView) return _trainers;
+  // ignore: implicit_dynamic_type
+  return EqualUnmodifiableListView(_trainers);
+}
+
 @override final  DateTime selectedDay;
  final  List<DateTime> _days;
 @override@JsonKey() List<DateTime> get days {
@@ -289,18 +297,18 @@ _$MemberBookingStateCopyWith<_MemberBookingState> get copyWith => __$MemberBooki
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _MemberBookingState&&(identical(other.status, status) || other.status == status)&&(identical(other.client, client) || other.client == client)&&(identical(other.trainer, trainer) || other.trainer == trainer)&&(identical(other.selectedDay, selectedDay) || other.selectedDay == selectedDay)&&const DeepCollectionEquality().equals(other.days, _days)&&const DeepCollectionEquality().equals(other.sessions, _sessions)&&const DeepCollectionEquality().equals(other.mySessions, _mySessions)&&const DeepCollectionEquality().equals(other.pendingRequests, _pendingRequests)&&const DeepCollectionEquality().equals(other.slots, _slots)&&(identical(other.busyHour, busyHour) || other.busyHour == busyHour)&&(identical(other.message, message) || other.message == message)&&(identical(other.messageIsError, messageIsError) || other.messageIsError == messageIsError)&&(identical(other.error, error) || other.error == error));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _MemberBookingState&&(identical(other.status, status) || other.status == status)&&(identical(other.client, client) || other.client == client)&&(identical(other.trainer, trainer) || other.trainer == trainer)&&const DeepCollectionEquality().equals(other.trainers, _trainers)&&(identical(other.selectedDay, selectedDay) || other.selectedDay == selectedDay)&&const DeepCollectionEquality().equals(other.days, _days)&&const DeepCollectionEquality().equals(other.sessions, _sessions)&&const DeepCollectionEquality().equals(other.mySessions, _mySessions)&&const DeepCollectionEquality().equals(other.pendingRequests, _pendingRequests)&&const DeepCollectionEquality().equals(other.slots, _slots)&&(identical(other.busyHour, busyHour) || other.busyHour == busyHour)&&(identical(other.message, message) || other.message == message)&&(identical(other.messageIsError, messageIsError) || other.messageIsError == messageIsError)&&(identical(other.error, error) || other.error == error));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,status,client,trainer,selectedDay,const DeepCollectionEquality().hash(_days),const DeepCollectionEquality().hash(_sessions),const DeepCollectionEquality().hash(_mySessions),const DeepCollectionEquality().hash(_pendingRequests),const DeepCollectionEquality().hash(_slots),busyHour,message,messageIsError,error);
+    return Object.hash(runtimeType,status,client,trainer,const DeepCollectionEquality().hash(_trainers),selectedDay,const DeepCollectionEquality().hash(_days),const DeepCollectionEquality().hash(_sessions),const DeepCollectionEquality().hash(_mySessions),const DeepCollectionEquality().hash(_pendingRequests),const DeepCollectionEquality().hash(_slots),busyHour,message,messageIsError,error);
 }
 
 @override
 String toString() {
-    return 'MemberBookingState(status: $status, client: $client, trainer: $trainer, selectedDay: $selectedDay, days: $days, sessions: $sessions, mySessions: $mySessions, pendingRequests: $pendingRequests, slots: $slots, busyHour: $busyHour, message: $message, messageIsError: $messageIsError, error: $error)';
+    return 'MemberBookingState(status: $status, client: $client, trainer: $trainer, trainers: $trainers, selectedDay: $selectedDay, days: $days, sessions: $sessions, mySessions: $mySessions, pendingRequests: $pendingRequests, slots: $slots, busyHour: $busyHour, message: $message, messageIsError: $messageIsError, error: $error)';
 }
 
 
@@ -311,7 +319,7 @@ abstract mixin class _$MemberBookingStateCopyWith<$Res> implements $MemberBookin
   factory _$MemberBookingStateCopyWith(_MemberBookingState value, $Res Function(_MemberBookingState) _then) = __$MemberBookingStateCopyWithImpl;
 @override @useResult
 $Res call({
- ViewStatus status, Client? client, AppUser? trainer, DateTime selectedDay, List<DateTime> days, List<TrainingSession> sessions, List<TrainingSession> mySessions, List<AppRequest> pendingRequests, List<HourSlot> slots, int? busyHour, String? message, bool messageIsError, String? error
+ ViewStatus status, Client? client, AppUser? trainer, List<AppUser> trainers, DateTime selectedDay, List<DateTime> days, List<TrainingSession> sessions, List<TrainingSession> mySessions, List<AppRequest> pendingRequests, List<HourSlot> slots, int? busyHour, String? message, bool messageIsError, String? error
 });
 
 
@@ -328,12 +336,13 @@ class __$MemberBookingStateCopyWithImpl<$Res>
 
 /// Create a copy of MemberBookingState
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? status = null,Object? client = freezed,Object? trainer = freezed,Object? selectedDay = null,Object? days = null,Object? sessions = null,Object? mySessions = null,Object? pendingRequests = null,Object? slots = null,Object? busyHour = freezed,Object? message = freezed,Object? messageIsError = null,Object? error = freezed,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? status = null,Object? client = freezed,Object? trainer = freezed,Object? trainers = null,Object? selectedDay = null,Object? days = null,Object? sessions = null,Object? mySessions = null,Object? pendingRequests = null,Object? slots = null,Object? busyHour = freezed,Object? message = freezed,Object? messageIsError = null,Object? error = freezed,}) {
   return _then(_MemberBookingState(
 status: null == status ? _self.status : status // ignore: cast_nullable_to_non_nullable
 as ViewStatus,client: freezed == client ? _self.client : client // ignore: cast_nullable_to_non_nullable
 as Client?,trainer: freezed == trainer ? _self.trainer : trainer // ignore: cast_nullable_to_non_nullable
-as AppUser?,selectedDay: null == selectedDay ? _self.selectedDay : selectedDay // ignore: cast_nullable_to_non_nullable
+as AppUser?,trainers: null == trainers ? _self._trainers : trainers // ignore: cast_nullable_to_non_nullable
+as List<AppUser>,selectedDay: null == selectedDay ? _self.selectedDay : selectedDay // ignore: cast_nullable_to_non_nullable
 as DateTime,days: null == days ? _self._days : days // ignore: cast_nullable_to_non_nullable
 as List<DateTime>,sessions: null == sessions ? _self._sessions : sessions // ignore: cast_nullable_to_non_nullable
 as List<TrainingSession>,mySessions: null == mySessions ? _self._mySessions : mySessions // ignore: cast_nullable_to_non_nullable

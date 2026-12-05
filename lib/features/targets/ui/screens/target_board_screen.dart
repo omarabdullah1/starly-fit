@@ -973,6 +973,8 @@ class _TrainerTargetCardState extends State<_TrainerTargetCard> {
                 Builder(
                   builder: (context) {
                     final plan = m.planFor(widget.trainer.uid);
+                    final type = plan?.trainingType ?? m.trainingType;
+                    final isGroup = type == TrainingType.group;
                     final status = plan?.subscriptionStatus ?? m.subscriptionStatus;
                     final pkg = plan?.packageSessions ?? m.packageSessions;
                     final rem = plan?.remainingSessions ?? m.remainingSessions;
@@ -983,6 +985,11 @@ class _TrainerTargetCardState extends State<_TrainerTargetCard> {
                       title: Row(
                         children: [
                           Flexible(child: Text(m.name, style: AppTypography.bodyMedium)),
+                          SizedBox(width: 6.w),
+                          HudBadge(
+                            text: type.short,
+                            color: isGroup ? AppColors.violet : AppColors.primary,
+                          ),
                           if (m.hasTransferRequest) ...[
                             SizedBox(width: 6.w),
                             const HudBadge(text: 'Transfer Req', color: AppColors.warning),

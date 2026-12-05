@@ -389,11 +389,18 @@ class _StatsStage extends StatelessWidget {
           ),
           Expanded(
             child: Center(
-              child: GymicsCrest(
-                initials: client.initials,
-                badge: 'LVL ${client.level}',
-                subtitle: client.trainingType.label,
-                size: 120.r,
+              child: Builder(
+                builder: (_) {
+                  final coachCount = client.allTrainerIds.length;
+                  return GymicsCrest(
+                    initials: client.initials,
+                    badge: 'LVL ${client.level}',
+                    subtitle: coachCount == 0
+                        ? 'Pending Join'
+                        : '$coachCount ${coachCount == 1 ? 'Coach' : 'Coaches'}',
+                    size: 120.r,
+                  );
+                },
               ),
             ),
           ),

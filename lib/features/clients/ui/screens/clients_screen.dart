@@ -51,7 +51,19 @@ class _ClientsView extends StatelessWidget {
     return BlocBuilder<ClientsCubit, ClientsState>(
       builder: (context, state) {
         final cubit = context.read<ClientsCubit>();
-        final list = state.visible;
+        final q = state.query.trim().toLowerCase();
+        final list = state.clients.where((c) {
+          if (state.typeFilter != null) {
+            final matchesType = viewer.role.isTrainer
+                ? (c.planFor(viewer.uid)?.trainingType ?? c.trainingType) == state.typeFilter
+                : (c.allPlans.isEmpty
+                      ? c.trainingType == state.typeFilter
+                      : c.allPlans.any((p) => p.trainingType == state.typeFilter));
+            if (!matchesType) return false;
+          }
+          if (q.isEmpty) return true;
+          return c.name.toLowerCase().contains(q) || c.phone.contains(q);
+        }).toList();
         return Stack(
           children: [
             Column(
@@ -134,6 +146,7 @@ class _ClientsView extends StatelessWidget {
                           itemBuilder: (context, i) => ClientTile(
                             client: list[i],
                             showTrainer: !viewer.role.isTrainer,
+                            forTrainerId: viewer.role.isTrainer ? viewer.uid : null,
                             onTap: () => context.push(AppRoutes.clientDetails(list[i].id)),
                           ).hudIn(i),
                         ),

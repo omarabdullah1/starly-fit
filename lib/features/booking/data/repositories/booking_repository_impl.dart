@@ -89,8 +89,9 @@ class BookingRepositoryImpl implements BookingRepository {
     if (!trainer.schedule.hours.contains(hour)) {
       throw Exception('Outside your trainer\'s working hours.');
     }
-    // Group members can only open group slots.
-    final effectiveType = client.trainingType == TrainingType.group ? TrainingType.group : type;
+    // Group plans with this trainer can only open group slots.
+    final planType = client.planFor(trainer.uid)?.trainingType ?? client.trainingType;
+    final effectiveType = planType == TrainingType.group ? TrainingType.group : type;
 
     final ref = _sessions.doc(FirestorePaths.sessionId(trainer.uid, dayKey, hour));
     await _db.runTransaction((tx) async {

@@ -99,32 +99,29 @@ class TargetsRepositoryImpl implements TargetsRepository {
           ).toMap(),
         ];
 
-        await _sb.from(SupabaseTables.targets).upsert({
-          'id': id,
+        final row = <String, dynamic>{
           'branch_id': branch.id,
           'branch_name': branch.name,
           'year': year,
           'month': month,
           'total_target': totalTarget,
-          if (current != null) 'trainer_targets': current.trainerTargets,
-          if (current != null) 'trainer_achieved': current.trainerAchieved,
-          if (current != null) 'trainer_names': current.trainerNames,
-          if (current?.distributionStatus != null)
-            'distribution_status': current!.distributionStatus,
-          if (current != null && current.pendingTrainerTargets.isNotEmpty)
-            'pending_trainer_targets': current.pendingTrainerTargets,
-          if (current?.pendingById != null) 'pending_by_id': current!.pendingById,
-          if (current?.pendingByName != null)
-            'pending_by_name': current!.pendingByName,
-          if (current?.pendingAt != null)
-            'pending_at': SbX.iso(current!.pendingAt),
-          if (current?.distributionNote != null)
-            'distribution_note': current!.distributionNote,
           'events': events,
           'updated_by_id': actor.uid,
           'updated_by_name': actor.name,
           'updated_at': SbX.iso(now),
-        });
+        };
+
+        if (existing != null) {
+          await _sb
+              .from(SupabaseTables.targets)
+              .update(row)
+              .eq('id', id);
+        } else {
+          await _sb.from(SupabaseTables.targets).insert({
+            'id': id,
+            ...row,
+          });
+        }
       });
 
   @override
@@ -171,17 +168,14 @@ class TargetsRepositoryImpl implements TargetsRepository {
           event,
         ];
 
-        await _sb.from(SupabaseTables.targets).upsert({
-          'id': id,
+        final row = <String, dynamic>{
           'branch_id': branchId,
           'branch_name': branchName,
           'year': year,
           'month': month,
-          if (current != null) 'total_target': current.totalTarget,
-          if (current != null) 'trainer_achieved': current.trainerAchieved,
           'trainer_names': mergedNames,
           if (isAssistant) ...{
-            'trainer_targets': current?.trainerTargets ?? const {},
+            'trainer_targets': current?.trainerTargets ?? const <String, double>{},
             'distribution_status': 'pending_manager',
             'pending_trainer_targets': trainerTargets,
             'pending_by_id': actor.uid,
@@ -201,7 +195,20 @@ class TargetsRepositoryImpl implements TargetsRepository {
           'updated_by_id': actor.uid,
           'updated_by_name': actor.name,
           'updated_at': SbX.iso(now),
-        });
+        };
+
+        if (existing != null) {
+          await _sb
+              .from(SupabaseTables.targets)
+              .update(row)
+              .eq('id', id);
+        } else {
+          await _sb.from(SupabaseTables.targets).insert({
+            'id': id,
+            'total_target': 0,
+            ...row,
+          });
+        }
       });
 
   @override

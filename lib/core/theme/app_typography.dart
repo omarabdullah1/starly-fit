@@ -62,7 +62,7 @@ class AppTypography {
     letterSpacing: 1.2,
   );
 
-  /// Big numeric value (stats, PIN code).
+  /// Big numeric value (stats, KPI counters).
   static TextStyle get number => _base.copyWith(
     fontSize: 26,
     fontWeight: FontWeight.w800,

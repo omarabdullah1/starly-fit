@@ -182,6 +182,13 @@ class _CrewDetailViewState extends State<_CrewDetailView> {
               if (user.role.isTrainer) ...[
                 SizedBox(height: 10.h),
                 NeonButton(
+                  label: 'Target & Revenue Details',
+                  icon: Icons.track_changes_rounded,
+                  variant: NeonVariant.ghost,
+                  onPressed: () => context.push(AppRoutes.trainerTargetPath(user.uid)),
+                ),
+                SizedBox(height: 10.h),
+                NeonButton(
                   label: 'Sessions history',
                   icon: Icons.history_rounded,
                   variant: NeonVariant.ghost,

@@ -99,6 +99,7 @@ class AssistantPermissions extends Equatable {
     this.finalApproveOffDay = false,
     this.delegateBreakApprover = false,
     this.approveMemberTransfer = false,
+    this.distributeTargets = false,
     this.transferAuthFrom,
     this.transferAuthTo,
   });
@@ -112,6 +113,9 @@ class AssistantPermissions extends Equatable {
 
   /// Assistant may approve transferring a member from one trainer to another.
   final bool approveMemberTransfer;
+
+  /// Assistant may propose monthly target distributions (pending manager confirmation).
+  final bool distributeTargets;
 
   /// Optional start day (`yyyy-MM-dd`) for temporary / dated transfer authority.
   final String? transferAuthFrom;
@@ -131,6 +135,7 @@ class AssistantPermissions extends Equatable {
     finalApproveOffDay: FsX.boolean(m['finalApproveOffDay']),
     delegateBreakApprover: FsX.boolean(m['delegateBreakApprover']),
     approveMemberTransfer: FsX.boolean(m['approveMemberTransfer']),
+    distributeTargets: FsX.boolean(m['distributeTargets']),
     transferAuthFrom: FsX.strOrNull(m['transferAuthFrom']),
     transferAuthTo: FsX.strOrNull(m['transferAuthTo']),
   );
@@ -139,6 +144,7 @@ class AssistantPermissions extends Equatable {
     'finalApproveOffDay': finalApproveOffDay,
     'delegateBreakApprover': delegateBreakApprover,
     'approveMemberTransfer': approveMemberTransfer,
+    'distributeTargets': distributeTargets,
     'transferAuthFrom': transferAuthFrom,
     'transferAuthTo': transferAuthTo,
   });
@@ -147,6 +153,7 @@ class AssistantPermissions extends Equatable {
     bool? finalApproveOffDay,
     bool? delegateBreakApprover,
     bool? approveMemberTransfer,
+    bool? distributeTargets,
     String? transferAuthFrom,
     String? transferAuthTo,
     bool clearTransferDates = false,
@@ -154,6 +161,7 @@ class AssistantPermissions extends Equatable {
     finalApproveOffDay: finalApproveOffDay ?? this.finalApproveOffDay,
     delegateBreakApprover: delegateBreakApprover ?? this.delegateBreakApprover,
     approveMemberTransfer: approveMemberTransfer ?? this.approveMemberTransfer,
+    distributeTargets: distributeTargets ?? this.distributeTargets,
     transferAuthFrom: clearTransferDates ? null : (transferAuthFrom ?? this.transferAuthFrom),
     transferAuthTo: clearTransferDates ? null : (transferAuthTo ?? this.transferAuthTo),
   );
@@ -163,6 +171,7 @@ class AssistantPermissions extends Equatable {
     finalApproveOffDay,
     delegateBreakApprover,
     approveMemberTransfer,
+    distributeTargets,
     transferAuthFrom,
     transferAuthTo,
   ];

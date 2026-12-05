@@ -87,6 +87,12 @@ rules_version = '2';
 //   - month: int (required, 1..12)
 //   - totalTarget: number (optional, 0..100000000; Director-only)
 //   - trainerTargets, trainerAchieved, trainerNames: map (optional, <= 200 entries)
+//   - distributionStatus: string|null (optional: 'approved'|'pending_manager'|'rejected')
+//   - pendingTrainerTargets: map (optional, <= 200 entries)
+//   - pendingById, pendingByName: string|null (optional)
+//   - pendingAt: timestamp|null (optional)
+//   - distributionNote: string|null (optional, <= 1000 chars)
+//   - events: list (optional, <= 400 entries)
 //   - updatedById, updatedByName: string|null (optional)
 //   - updatedAt: timestamp (optional)
 //
@@ -299,6 +305,8 @@ service cloud.firestore {
       return data.keys().hasOnly([
           'branchId', 'branchName', 'year', 'month', 'totalTarget',
           'trainerTargets', 'trainerAchieved', 'trainerNames',
+          'distributionStatus', 'pendingTrainerTargets', 'pendingById',
+          'pendingByName', 'pendingAt', 'distributionNote', 'events',
           'updatedById', 'updatedByName', 'updatedAt'
         ])
         && data.keys().hasAll(['branchId', 'branchName', 'year', 'month'])
@@ -309,7 +317,11 @@ service cloud.firestore {
         && (!('totalTarget' in data) || data.totalTarget == null || (data.totalTarget is number && data.totalTarget >= 0 && data.totalTarget <= 100000000))
         && (!('trainerTargets' in data) || data.trainerTargets == null || (data.trainerTargets is map && data.trainerTargets.size() <= 200))
         && (!('trainerAchieved' in data) || data.trainerAchieved == null || (data.trainerAchieved is map && data.trainerAchieved.size() <= 200))
-        && (!('trainerNames' in data) || data.trainerNames == null || (data.trainerNames is map && data.trainerNames.size() <= 200));
+        && (!('trainerNames' in data) || data.trainerNames == null || (data.trainerNames is map && data.trainerNames.size() <= 200))
+        && (!('distributionStatus' in data) || data.distributionStatus == null || data.distributionStatus in ['approved', 'pending_manager', 'rejected'])
+        && (!('pendingTrainerTargets' in data) || data.pendingTrainerTargets == null || (data.pendingTrainerTargets is map && data.pendingTrainerTargets.size() <= 200))
+        && (!('distributionNote' in data) || data.distributionNote == null || (data.distributionNote is string && data.distributionNote.size() <= 1000))
+        && (!('events' in data) || data.events == null || (data.events is list && data.events.size() <= 400));
     }
 
     function isValidTrainerComment(data) {
@@ -589,29 +601,53 @@ service cloud.firestore {
 
       allow create: if isValidTarget(request.resource.data) && (
         isDirector()
-        || ((isManager() || isAssistant())
+        || (isManager()
             && sameBranch(request.resource.data.branchId)
             && !request.resource.data.keys().hasAny(['totalTarget']))
-        || (isTrainer()
+        || (isAssistant()
+            && sameBranch(request.resource.data.branchId)
+            && me().get('permissions', {}).get('distributeTargets', false) == true
+            && request.resource.data.get('distributionStatus', '') == 'pending_manager'
+            && request.resource.data.keys().hasOnly([
+              'pendingTrainerTargets', 'pendingById', 'pendingByName', 'pendingAt',
+              'distributionStatus', 'trainerNames', 'events',
+              'updatedById', 'updatedByName', 'updatedAt',
+              'branchId', 'branchName', 'year', 'month'
+            ]))
+        || ((isTrainer() || isAssistant())
             && sameBranch(request.resource.data.branchId)
             && request.resource.data.keys().hasOnly([
               'branchId', 'branchName', 'year', 'month',
-              'trainerNames', 'trainerAchieved', 'updatedAt']))
+              'trainerNames', 'trainerAchieved', 'events', 'updatedAt'
+            ]))
       );
 
       allow update: if isValidTarget(request.resource.data) && (
         isDirector()
-        || ((isManager() || isAssistant())
+        || (isManager()
             && sameBranch(resource.data.branchId)
             && request.resource.data.branchId == resource.data.branchId
-            && (!request.resource.data.keys().hasAny(['totalTarget'])
-                || request.resource.data.totalTarget == resource.data.totalTarget)
+            && request.resource.data.get('totalTarget', null) == resource.data.get('totalTarget', null)
             && changed().hasOnly([
-              'trainerTargets', 'trainerNames', 'updatedById', 'updatedByName',
-              'updatedAt', 'branchId', 'branchName', 'year', 'month', 'trainerAchieved']))
-        || (isTrainer()
+              'trainerTargets', 'trainerNames', 'distributionStatus',
+              'pendingTrainerTargets', 'pendingById', 'pendingByName',
+              'pendingAt', 'distributionNote', 'events',
+              'updatedById', 'updatedByName', 'updatedAt',
+              'branchId', 'branchName', 'year', 'month', 'trainerAchieved'
+            ]))
+        || (isAssistant()
             && sameBranch(resource.data.branchId)
-            && changed().hasOnly(['trainerAchieved', 'trainerNames', 'updatedAt']))
+            && me().get('permissions', {}).get('distributeTargets', false) == true
+            && request.resource.data.get('distributionStatus', '') == 'pending_manager'
+            && changed().hasOnly([
+              'pendingTrainerTargets', 'pendingById', 'pendingByName',
+              'pendingAt', 'distributionStatus', 'distributionNote',
+              'trainerNames', 'events',
+              'updatedById', 'updatedByName', 'updatedAt'
+            ]))
+        || ((isTrainer() || isAssistant())
+            && sameBranch(resource.data.branchId)
+            && changed().hasOnly(['trainerAchieved', 'trainerNames', 'events', 'updatedAt']))
       );
 
       allow delete: if isDirector();
@@ -621,17 +657,17 @@ service cloud.firestore {
     match /trainer_comments/{commentId} {
       allow read: if isDirector()
         || (isManager() && sameBranch(resource.data.branchId))
-        || (isTrainer() && resource.data.trainerId == request.auth.uid);
+        || ((isTrainer() || isAssistant()) && resource.data.trainerId == request.auth.uid);
 
       allow create: if isValidTrainerComment(request.resource.data)
         && (isDirector() || (isManager() && sameBranch(request.resource.data.branchId)))
         && request.resource.data.authorId == request.auth.uid;
 
       allow update: if isValidTrainerComment(request.resource.data)
-        && isTrainer()
+        && (isTrainer() || isAssistant())
         && resource.data.trainerId == request.auth.uid
         && changed().hasOnly(['read'])
-        && request.resource.data.read is bool;
+        && request.resource.data.read == true;
 
       allow delete: if isDirector() || (isCrew() && resource.data.authorId == request.auth.uid);
     }

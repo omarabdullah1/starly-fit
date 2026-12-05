@@ -630,6 +630,10 @@ class RequestsRepositoryImpl implements RequestsRepository {
       trainerId: tid,
       trainerName: tname,
       amount: finalAmount,
+      detail:
+          'Joined ${r.clientName ?? 'Member'} · $sessions sessions'
+          '${discountPct > 0 ? ' (-$discountPct%)' : ''}'
+          ' · ${paymentKey.toUpperCase()}',
     );
   }
 
@@ -721,6 +725,10 @@ class RequestsRepositoryImpl implements RequestsRepository {
       trainerId: tid,
       trainerName: tname,
       amount: finalAmount,
+      detail:
+          'Renewal ${r.clientName ?? 'Member'} · $sessions sessions'
+          '${discountPct > 0 ? ' (-$discountPct%)' : ''}'
+          ' · ${paymentKey.toUpperCase()}',
     );
   }
 

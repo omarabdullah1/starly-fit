@@ -19,6 +19,8 @@ import '../../../insights/ui/screens/insights_screen.dart';
 import '../../../requests/logic/requests_cubit.dart';
 import '../../../requests/logic/requests_state.dart';
 import '../../../requests/ui/screens/requests_screen.dart';
+import '../../../targets/data/repositories/targets_repository.dart';
+import '../../../targets/ui/screens/target_board_screen.dart';
 import '../../../targets/ui/screens/trainer_target_screen.dart';
 import '../../../team/logic/team_cubit.dart';
 import '../../../team/ui/screens/branches_screen.dart';
@@ -29,9 +31,9 @@ enum _Tab { today, members, target, insights, team, branches, breaks, requests, 
 
 /// Crew home. Tabs per role:
 /// - Trainer: TODAY · MEMBERS · TARGET · REQUESTS · PROFILE
-/// - Assistant: INSIGHTS · BREAKS · REQUESTS · MEMBERS · PROFILE
-/// - Manager: INSIGHTS · TEAM · BREAKS · REQUESTS · PROFILE
-/// - Director: INSIGHTS · TEAM · BRANCHES · REQUESTS · PROFILE
+/// - Assistant: INSIGHTS · TARGET · BREAKS · REQUESTS · PROFILE
+/// - Manager: INSIGHTS · TARGET · TEAM · REQUESTS · PROFILE
+/// - Director: INSIGHTS · TARGET · TEAM · REQUESTS · PROFILE
 class CrewShell extends StatefulWidget {
   const CrewShell({super.key});
 
@@ -80,27 +82,34 @@ class _CrewShellState extends State<CrewShell> {
 
   List<_Tab> get _tabs => switch (_viewer.role) {
     UserRole.trainer => [_Tab.today, _Tab.members, _Tab.target, _Tab.requests, _Tab.profile],
-    UserRole.assistant => [_Tab.insights, _Tab.breaks, _Tab.requests, _Tab.members, _Tab.profile],
-    UserRole.fitnessManager => [_Tab.insights, _Tab.team, _Tab.breaks, _Tab.requests, _Tab.profile],
-    _ => [_Tab.insights, _Tab.team, _Tab.branches, _Tab.requests, _Tab.profile],
+    UserRole.assistant => [_Tab.insights, _Tab.target, _Tab.breaks, _Tab.requests, _Tab.profile],
+    UserRole.fitnessManager => [_Tab.insights, _Tab.target, _Tab.team, _Tab.requests, _Tab.profile],
+    _ => [_Tab.insights, _Tab.target, _Tab.team, _Tab.requests, _Tab.profile],
   };
 
-  NeonNavItem _item(_Tab t, int badge) => switch (t) {
+  NeonNavItem _item(_Tab t, int reqBadge, int targetBadge) => switch (t) {
     _Tab.today => const NeonNavItem(icon: Icons.today_rounded, label: 'Today'),
     _Tab.members => const NeonNavItem(icon: Icons.groups_rounded, label: 'Members'),
-    _Tab.target => const NeonNavItem(icon: Icons.track_changes_rounded, label: 'Target'),
+    _Tab.target => NeonNavItem(
+      icon: Icons.track_changes_rounded,
+      label: 'Target',
+      badge: targetBadge,
+    ),
     _Tab.insights => const NeonNavItem(icon: Icons.insights_rounded, label: 'Insights'),
     _Tab.team => const NeonNavItem(icon: Icons.badge_rounded, label: 'Team'),
     _Tab.branches => const NeonNavItem(icon: Icons.store_mall_directory_rounded, label: 'Branches'),
     _Tab.breaks => const NeonNavItem(icon: Icons.front_hand_rounded, label: 'Breaks'),
-    _Tab.requests => NeonNavItem(icon: Icons.inbox_rounded, label: 'Requests', badge: badge),
+    _Tab.requests => NeonNavItem(icon: Icons.inbox_rounded, label: 'Requests', badge: reqBadge),
     _Tab.profile => const NeonNavItem(icon: Icons.person_rounded, label: 'Profile'),
   };
 
   Widget _page(_Tab t) => switch (t) {
     _Tab.today => const TrainerScheduleScreen(),
     _Tab.members => const ClientsScreen(),
-    _Tab.target => TrainerTargetScreen(trainerId: _viewer.uid, embedded: true),
+    _Tab.target =>
+      _viewer.role.isTrainer
+          ? TrainerTargetScreen(trainerId: _viewer.uid, embedded: true)
+          : const TargetBoardScreen(embedded: true),
     _Tab.insights => const InsightsScreen(),
     _Tab.team => const TeamScreen(),
     _Tab.branches => const BranchesScreen(embedded: true),
@@ -136,11 +145,35 @@ class _CrewShellState extends State<CrewShell> {
         bottomNavigationBar: BlocBuilder<RequestsCubit, RequestsState>(
           bloc: _requests,
           builder: (context, _) {
-            final badge = _requests.actionable.length;
-            return NeonBottomNav(
-              index: _index,
-              onTap: (i) => setState(() => _index = i),
-              items: [for (final t in tabs) _item(t, badge)],
+            final reqBadge = _requests.actionable.length;
+            final now = DateTime.now();
+            if (!role.isManager && !role.isDirector) {
+              return NeonBottomNav(
+                index: _index,
+                onTap: (i) => setState(() => _index = i),
+                items: [for (final t in tabs) _item(t, reqBadge, 0)],
+              );
+            }
+            final targetRepo = getIt<TargetsRepository>();
+            final targetStream = role.isDirector
+                ? targetRepo.watchMonthTargets(now.year, now.month).map(
+                    (list) => list.where((t) => t.hasPendingDistribution).length,
+                  )
+                : (_viewer.branchId?.isNotEmpty == true
+                      ? targetRepo
+                            .watchBranchTarget(_viewer.branchId!, now.year, now.month)
+                            .map((t) => (t?.hasPendingDistribution ?? false) ? 1 : 0)
+                      : Stream.value(0));
+            return StreamBuilder<int>(
+              stream: targetStream,
+              builder: (context, tSnap) {
+                final targetBadge = tSnap.data ?? 0;
+                return NeonBottomNav(
+                  index: _index,
+                  onTap: (i) => setState(() => _index = i),
+                  items: [for (final t in tabs) _item(t, reqBadge, targetBadge)],
+                );
+              },
             );
           },
         ),

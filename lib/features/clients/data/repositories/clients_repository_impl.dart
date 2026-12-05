@@ -171,6 +171,10 @@ class ClientsRepositoryImpl implements ClientsRepository {
             trainerId: draft.trainerId,
             trainerName: draft.trainerName ?? actor.name,
             amount: draft.paidAmount,
+            detail:
+                'New member ${draft.name} · ${draft.packageSessions} sessions'
+                '${draft.discountPct > 0 ? ' (-${draft.discountPct}%)' : ''}'
+                ' · ${(draft.paymentMethod ?? 'cash').toUpperCase()}',
           );
         }
         return ref.id;
@@ -260,6 +264,10 @@ class ClientsRepositoryImpl implements ClientsRepository {
       trainerId: tid,
       trainerName: tName,
       amount: paidAmount,
+      detail:
+          'Activated ${client.name} · $packageSessions sessions'
+          '${discountPct > 0 ? ' (-$discountPct%)' : ''}'
+          ' · ${paymentMethod.key.toUpperCase()}',
     );
   });
 

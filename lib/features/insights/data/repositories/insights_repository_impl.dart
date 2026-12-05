@@ -255,10 +255,22 @@ class InsightsRepositoryImpl implements InsightsRepository {
       trainers: trainers.length,
       assistants: crew.where((u) => u.role.isAssistant).length,
       members: clients.length,
-      oneToOneMembers:
-          clients.where((c) => c.trainingType == TrainingType.oneToOne).length,
-      groupMembers:
-          clients.where((c) => c.trainingType == TrainingType.group).length,
+      oneToOneMembers: clients.where((c) {
+        final plans = c.allPlans.where(
+          (p) => branchId == null || p.branchId == null || p.branchId!.isEmpty || p.branchId == branchId,
+        );
+        return plans.isEmpty
+            ? c.trainingType == TrainingType.oneToOne
+            : plans.any((p) => p.trainingType == TrainingType.oneToOne);
+      }).length,
+      groupMembers: clients.where((c) {
+        final plans = c.allPlans.where(
+          (p) => branchId == null || p.branchId == null || p.branchId!.isEmpty || p.branchId == branchId,
+        );
+        return plans.isEmpty
+            ? c.trainingType == TrainingType.group
+            : plans.any((p) => p.trainingType == TrainingType.group);
+      }).length,
       sessionsThisWeek: weekSessions.length,
       bookedHoursThisWeek:
           weekSessions.fold(0, (acc, s) => acc + s.clientIds.length),

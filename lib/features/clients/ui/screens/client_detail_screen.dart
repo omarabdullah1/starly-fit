@@ -58,6 +58,7 @@ class _DetailView extends StatefulWidget {
 
 class _DetailViewState extends State<_DetailView> {
   int _tab = 0;
+  String? _selectedCoachId;
   final _note = TextEditingController();
 
   @override
@@ -86,11 +87,16 @@ class _DetailViewState extends State<_DetailView> {
                 : const LoadingView(),
           );
         }
+        final plans = client.allPlans;
+        final defaultTid = client.trainerId.isNotEmpty
+            ? client.trainerId
+            : (client.allTrainerIds.firstOrNull ?? '');
         final targetTid = me.role.isTrainer
             ? me.uid
-            : (client.trainerId.isNotEmpty
-                  ? client.trainerId
-                  : (client.allTrainerIds.firstOrNull ?? ''));
+            : (_selectedCoachId != null &&
+                      plans.any((p) => p.trainerId == _selectedCoachId)
+                  ? _selectedCoachId!
+                  : defaultTid);
         final activePlan = targetTid.isNotEmpty ? client.planFor(targetTid) : null;
         return HudScaffold(
           title: client.name.split(' ').first,
@@ -142,6 +148,21 @@ class _DetailViewState extends State<_DetailView> {
               ],
               _Header(client: client, activePlan: activePlan, isTrainerViewer: me.role.isTrainer)
                   .hudIn(0),
+              if (!me.role.isTrainer && plans.length > 1) ...[
+                SizedBox(height: 6.h),
+                HudChipBar(
+                  padding: EdgeInsets.zero,
+                  options: [
+                    for (final p in plans)
+                      '${(p.trainerName ?? 'Coach').split(' ').first} (${p.trainingType.short})',
+                  ],
+                  selected: plans
+                      .indexWhere((p) => p.trainerId == targetTid)
+                      .clamp(0, plans.length - 1),
+                  onChanged: (i) =>
+                      setState(() => _selectedCoachId = plans[i].trainerId),
+                ),
+              ],
               SizedBox(height: 12.h),
               _SubscriptionCard(
                 client: client,

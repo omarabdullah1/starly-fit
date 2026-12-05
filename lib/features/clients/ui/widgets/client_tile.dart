@@ -25,7 +25,11 @@ class ClientTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final plan = forTrainerId != null ? client.planFor(forTrainerId!) : null;
+    final plans = client.allPlans;
+    final plan = forTrainerId != null
+        ? client.planFor(forTrainerId!)
+        : (plans.length == 1 ? plans.first : null);
+    final isMultiCoach = forTrainerId == null && plans.length > 1;
     final status = plan?.subscriptionStatus ?? client.subscriptionStatus;
     final pkg = plan?.packageSessions ?? client.packageSessions;
     final rem = plan?.remainingSessions ?? client.remainingSessions;
@@ -78,11 +82,12 @@ class ClientTile extends StatelessWidget {
                 SizedBox(height: 2.h),
                 Text(
                   [
-                    if (pkg > 0) '$rem/$pkg left' else 'No plan',
+                    if (!isMultiCoach)
+                      if (pkg > 0) '$rem/$pkg left' else 'No plan',
                     if (client.bmi != null) 'BMI ${BodyMath.fmt(client.bmi)}',
                     '${client.sessionsCompleted} done',
-                    if (showTrainer && client.allPlans.length > 1)
-                      '${client.allPlans.length} coaches'
+                    if (showTrainer && isMultiCoach)
+                      '${plans.length} coaches'
                     else if (showTrainer && client.trainerName != null)
                       client.trainerName!,
                   ].join(' · '),
@@ -90,10 +95,29 @@ class ClientTile extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
+                if (isMultiCoach) ...[
+                  SizedBox(height: 6.h),
+                  Wrap(
+                    spacing: 6.w,
+                    runSpacing: 4.h,
+                    children: [
+                      for (final p in plans)
+                        HudBadge(
+                          text:
+                              '${(p.trainerName ?? 'Coach').split(' ').first}: '
+                              '${p.trainingType.short}'
+                              '${p.packageSessions > 0 ? ' (${p.remainingSessions}/${p.packageSessions})' : ''}',
+                          color: p.trainingType == TrainingType.group
+                              ? AppColors.violet
+                              : AppColors.primary,
+                        ),
+                    ],
+                  ),
+                ],
               ],
             ),
           ),
-          if (forTrainerId != null || client.allPlans.length <= 1)
+          if (!isMultiCoach)
             HudBadge(
               text: type.short,
               color: isGroup ? AppColors.violet : AppColors.primary,

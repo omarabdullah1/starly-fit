@@ -9,7 +9,7 @@ import '../../../../core/widgets/segmented_bar.dart';
 import '../../logic/auth_cubit.dart';
 import '../widgets/gym_logo.dart';
 
-/// Boot screen: restores the Firebase session while the GYMICS branding animates.
+/// Boot screen: restores the Supabase session while the GYMICS branding animates.
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
 

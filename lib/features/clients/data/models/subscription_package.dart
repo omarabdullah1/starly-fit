@@ -1,7 +1,6 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:equatable/equatable.dart';
 
-import '../../../../core/firebase/firestore_x.dart';
+import '../../../../core/supabase/supabase_x.dart';
 import 'client.dart';
 
 /// Allowed session package counts.
@@ -26,7 +25,7 @@ enum PaymentMethod {
       PaymentMethod.values.firstWhere((m) => m.key == key, orElse: () => PaymentMethod.cash);
 }
 
-/// Director-managed pricing & InstaPay payment settings stored at `settings/app_config`.
+/// Director-managed pricing & InstaPay payment settings stored in `public.app_settings` (`id = 'app_config'`).
 class GymAppConfig extends Equatable {
   const GymAppConfig({
     this.instapayLink = '',
@@ -59,7 +58,9 @@ class GymAppConfig extends Equatable {
   double priceFor(int sessions, TrainingType type) {
     final map = type == TrainingType.group ? groupPrices : oneToOnePrices;
     return map[sessions] ??
-        (type == TrainingType.group ? defaultGroupPrices[sessions] : defaultOneToOnePrices[sessions]) ??
+        (type == TrainingType.group
+            ? defaultGroupPrices[sessions]
+            : defaultOneToOnePrices[sessions]) ??
         0;
   }
 
@@ -68,8 +69,7 @@ class GymAppConfig extends Equatable {
     return double.parse((price * (1 - pct / 100)).toStringAsFixed(2));
   }
 
-  factory GymAppConfig.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) =>
-      GymAppConfig.fromMap(doc.data() ?? const {});
+  factory GymAppConfig.fromRow(Map<String, dynamic> row) => GymAppConfig.fromMap(row);
 
   factory GymAppConfig.fromMap(Map<String, dynamic> m) {
     Map<int, double> parsePrices(dynamic raw, Map<int, double> fallback) {
@@ -77,7 +77,7 @@ class GymAppConfig extends Equatable {
       if (raw is Map) {
         for (final entry in raw.entries) {
           final k = int.tryParse(entry.key.toString());
-          final v = FsX.dbl(entry.value);
+          final v = (entry.value as num?)?.toDouble();
           if (k != null && v != null) map[k] = v;
         }
       }
@@ -85,32 +85,40 @@ class GymAppConfig extends Equatable {
     }
 
     return GymAppConfig(
-      instapayLink: FsX.str(m['instapayLink']),
-      instapayAccountName: FsX.str(m['instapayAccountName']),
-      oneToOnePrices: parsePrices(m['oneToOnePrices'], defaultOneToOnePrices),
-      groupPrices: parsePrices(m['groupPrices'], defaultGroupPrices),
+      instapayLink: SbX.str(m, 'instapayLink', 'instapay_link'),
+      instapayAccountName: SbX.str(m, 'instapayAccountName', 'instapay_account_name'),
+      oneToOnePrices: parsePrices(
+        SbX.pick(m, 'oneToOnePrices', 'one_to_one_prices'),
+        defaultOneToOnePrices,
+      ),
+      groupPrices: parsePrices(
+        SbX.pick(m, 'groupPrices', 'group_prices'),
+        defaultGroupPrices,
+      ),
     );
   }
 
-  Map<String, dynamic> toMap() => {
-    'instapayLink': instapayLink.trim(),
-    'instapayAccountName': instapayAccountName.trim(),
-    'oneToOnePrices': {for (final e in oneToOnePrices.entries) '${e.key}': e.value},
-    'groupPrices': {for (final e in groupPrices.entries) '${e.key}': e.value},
-    'updatedAt': FieldValue.serverTimestamp(),
-  };
+  Map<String, dynamic> toRow() => {
+        'id': 'app_config',
+        'instapay_link': instapayLink.trim(),
+        'instapay_account_name': instapayAccountName.trim(),
+        'one_to_one_prices': {for (final e in oneToOnePrices.entries) '${e.key}': e.value},
+        'group_prices': {for (final e in groupPrices.entries) '${e.key}': e.value},
+        'updated_at': SbX.iso(DateTime.now()),
+      };
 
   GymAppConfig copyWith({
     String? instapayLink,
     String? instapayAccountName,
     Map<int, double>? oneToOnePrices,
     Map<int, double>? groupPrices,
-  }) => GymAppConfig(
-    instapayLink: instapayLink ?? this.instapayLink,
-    instapayAccountName: instapayAccountName ?? this.instapayAccountName,
-    oneToOnePrices: oneToOnePrices ?? this.oneToOnePrices,
-    groupPrices: groupPrices ?? this.groupPrices,
-  );
+  }) =>
+      GymAppConfig(
+        instapayLink: instapayLink ?? this.instapayLink,
+        instapayAccountName: instapayAccountName ?? this.instapayAccountName,
+        oneToOnePrices: oneToOnePrices ?? this.oneToOnePrices,
+        groupPrices: groupPrices ?? this.groupPrices,
+      );
 
   @override
   List<Object?> get props => [instapayLink, instapayAccountName, oneToOnePrices, groupPrices];

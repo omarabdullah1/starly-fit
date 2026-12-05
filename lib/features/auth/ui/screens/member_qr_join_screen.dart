@@ -1,11 +1,11 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' hide AuthState;
 
 import '../../../../core/di/injection.dart';
-import '../../../../core/firebase/firestore_paths.dart';
+import '../../../../core/supabase/supabase_tables.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../../core/utils/qr_payload.dart';
@@ -100,13 +100,14 @@ class _MemberQrJoinViewState extends State<_MemberQrJoinView> {
     });
     if (parsed.trainerName != null) return;
     try {
-      final snap = await FirebaseFirestore.instance
-          .collection(FirestorePaths.users)
-          .doc(parsed.trainerId)
-          .get();
+      final row = await Supabase.instance.client
+          .from(SupabaseTables.users)
+          .select()
+          .eq('id', parsed.trainerId)
+          .maybeSingle();
       if (!mounted) return;
-      if (snap.exists) {
-        final coach = AppUser.fromDoc(snap);
+      if (row != null) {
+        final coach = AppUser.fromRow(row);
         setState(() {
           _trainerName = coach.name;
           _branchId = _branchId?.isNotEmpty == true ? _branchId : coach.branchId;

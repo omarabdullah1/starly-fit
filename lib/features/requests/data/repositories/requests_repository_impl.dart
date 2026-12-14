@@ -447,6 +447,8 @@ class RequestsRepositoryImpl implements RequestsRepository {
     int? packageSessions,
     double? packagePrice,
     int? discountPct,
+    WorkSchedule? approvedSchedule,
+    UserRole? approvedRole,
     String? note,
   }) =>
       guard(() async {
@@ -528,6 +530,31 @@ class RequestsRepositoryImpl implements RequestsRepository {
                 ).toMap(),
               })
               .eq('id', request.trainerId!);
+        } else if (request.type == RequestType.coachOnboarding &&
+            next == RequestStatus.approved) {
+          final targetId = request.targetUserId ?? request.createdById;
+          final schedule = approvedSchedule ??
+              WorkSchedule(
+                days: request.requestedDays.isEmpty
+                    ? const [1, 2, 3, 4, 6, 7]
+                    : request.requestedDays,
+                shiftType: ShiftType.fromKey(request.requestedShift),
+                startHour: request.requestedStartHour ?? 6,
+                endHour: request.requestedEndHour ?? 15,
+              );
+          await _sb
+              .from(SupabaseTables.users)
+              .update({
+                'active': true,
+                'branch_id': request.branchId,
+                'schedule': schedule.toMap(),
+                if (approvedRole != null) 'role': approvedRole.key,
+              })
+              .eq('id', targetId);
+          await _sb
+              .from(SupabaseTables.requests)
+              .update(update)
+              .eq('id', request.id);
         } else {
           await _sb
               .from(SupabaseTables.requests)

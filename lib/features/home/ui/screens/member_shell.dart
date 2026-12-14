@@ -48,7 +48,11 @@ class _MemberShellState extends State<MemberShell> {
             child: IndexedStack(
               index: _index,
               children: [
-                MemberLobbyScreen(onBook: () => setState(() => _index = 1)),
+                MemberLobbyScreen(
+                  onBook: () => setState(() => _index = 1),
+                  onRequests: () => setState(() => _index = 2),
+                  onProgress: () => setState(() => _index = 3),
+                ),
                 const MemberBookingScreen(),
                 const RequestsScreen(),
                 const MemberProgressScreen(),

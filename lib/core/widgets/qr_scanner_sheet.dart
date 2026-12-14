@@ -1,9 +1,12 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../theme/app_colors.dart';
 import '../theme/app_typography.dart';
+import 'hud_common.dart';
 import 'hud_scaffold.dart';
 import 'neon_button.dart';
 
@@ -98,7 +101,33 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    MobileScanner(controller: _ctrl, onDetect: _onDetect),
+                    MobileScanner(
+                      controller: _ctrl,
+                      onDetect: _onDetect,
+                      errorBuilder: (context, error) => Center(
+                        child: Padding(
+                          padding: EdgeInsets.all(24.r),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.videocam_off_rounded,
+                                size: 42,
+                                color: AppColors.textSecondary,
+                              ),
+                              SizedBox(height: 10.h),
+                              Text(
+                                kIsWeb
+                                    ? 'Camera unavailable in browser. Use "Enter Code Manually" below.'
+                                    : 'Camera unavailable (${error.errorCode.name}). Use manual code below.',
+                                style: AppTypography.caption,
+                                textAlign: TextAlign.center,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
                     Center(
                       child: Container(
                         width: 220.r,
@@ -141,12 +170,13 @@ Future<String?> scanQrCode(
   ),
 );
 
-/// Displays a QR dialog with copyable payload.
+/// Displays a QR dialog with optional copyable payload.
 Future<void> showQrDialog(
   BuildContext context, {
   required String title,
   required String subtitle,
   required Widget qrWidget,
+  String? copyValue,
 }) => showDialog<void>(
   context: context,
   builder: (context) => AlertDialog(
@@ -164,6 +194,17 @@ Future<void> showQrDialog(
         ),
         SizedBox(height: 12.h),
         Text(subtitle, style: AppTypography.caption, textAlign: TextAlign.center),
+        if (copyValue != null && copyValue.isNotEmpty) ...[
+          SizedBox(height: 10.h),
+          TextButton.icon(
+            onPressed: () {
+              Clipboard.setData(ClipboardData(text: copyValue));
+              showHudSnack(context, 'QR code copied');
+            },
+            icon: const Icon(Icons.copy_rounded, size: 16),
+            label: const Text('COPY CODE'),
+          ),
+        ],
       ],
     ),
     actions: [

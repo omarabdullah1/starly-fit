@@ -18,6 +18,7 @@ import '../../../../core/widgets/qr_scanner_sheet.dart';
 import '../../../auth/logic/auth_cubit.dart';
 import '../../../clients/data/models/client.dart';
 import '../../../requests/data/repositories/requests_repository.dart';
+import '../../../team/ui/widgets/coach_join_qr_helper.dart';
 import '../../logic/member_home_cubit.dart';
 import '../../logic/member_home_state.dart';
 
@@ -118,6 +119,20 @@ class ProfileScreen extends StatelessWidget {
               'Target Board',
               'Targets, trainer allocation & members',
               () => context.push(AppRoutes.targets),
+            ),
+          if (role.isManager || role.isDirector)
+            _Action(
+              Icons.qr_code_2_rounded,
+              'Coach Join QR',
+              'Let new coaches scan to apply to your branch',
+              () => showCoachJoinQrDialog(context, viewer: user),
+            ),
+          if (role.isDirector || role.isManager)
+            _Action(
+              Icons.picture_as_pdf_rounded,
+              'PDF Reports',
+              'Sales, targets, coaches, attendance & sessions',
+              () => context.push(AppRoutes.reports),
             ),
           if (role.isDirector)
             _Action(

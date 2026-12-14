@@ -182,13 +182,14 @@ class _KpiGrid extends StatelessWidget {
         color: (data.avgFatDelta ?? 0) <= 0 ? AppColors.success : AppColors.danger,
       ),
     ];
+    final wide = MediaQuery.sizeOf(context).width >= 900;
     return GridView.count(
-      crossAxisCount: 2,
+      crossAxisCount: wide ? 4 : 2,
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
       mainAxisSpacing: 8.h,
       crossAxisSpacing: 8.w,
-      childAspectRatio: 1.9,
+      childAspectRatio: wide ? 1.85 : 1.9,
       children: [for (var i = 0; i < tiles.length; i++) tiles[i].hudIn(i)],
     );
   }

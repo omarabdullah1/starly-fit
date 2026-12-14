@@ -66,9 +66,12 @@ class _MemberLoginViewState extends State<_MemberLoginView> {
           }
         },
         builder: (context, state) {
-          return SingleChildScrollView(
-            padding: EdgeInsets.fromLTRB(20.w, 12.h, 20.w, 24.h),
-            child: Form(
+          return Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 460),
+              child: SingleChildScrollView(
+                padding: EdgeInsets.fromLTRB(20.w, 12.h, 20.w, 24.h),
+                child: Form(
               key: _formKey,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -79,20 +82,20 @@ class _MemberLoginViewState extends State<_MemberLoginView> {
                   ).hudIn(0),
                   SizedBox(height: 8.h),
                   Text(
-                    'Sign in with your phone number and password.',
+                    'Sign in with your phone number (or "mem") and password.',
                     style: AppTypography.subtitle,
                   ).hudIn(1),
                   SizedBox(height: 28.h),
                   HudField(
-                    label: 'Phone number',
+                    label: 'Phone or Username',
                     child: TextFormField(
                       controller: _phone,
-                      keyboardType: TextInputType.phone,
-                      autofillHints: const [AutofillHints.telephoneNumber],
-                      validator: Validators.phone,
+                      keyboardType: TextInputType.text,
+                      autofillHints: const [AutofillHints.username, AutofillHints.telephoneNumber],
+                      validator: Validators.memberIdentifier,
                       textInputAction: TextInputAction.next,
                       decoration: const InputDecoration(
-                        hintText: '01xxxxxxxxx',
+                        hintText: 'mem  or  01xxxxxxxxx',
                         prefixIcon: Icon(Icons.phone_iphone_rounded),
                       ),
                     ),
@@ -134,7 +137,9 @@ class _MemberLoginViewState extends State<_MemberLoginView> {
                 ],
               ),
             ),
-          );
+          ),
+        ),
+      );
         },
       ),
     );

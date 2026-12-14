@@ -16,6 +16,43 @@ abstract final class QrPayload {
 
   static String memberPass(String clientId) => 'gymics://member?clientId=$clientId';
 
+  static String crewJoin({
+    required String branchId,
+    required String inviterId,
+    String? branchName,
+    String? inviterName,
+  }) => Uri(
+    scheme: 'gymics',
+    host: 'crew-join',
+    queryParameters: {
+      'branchId': branchId,
+      'inviterId': inviterId,
+      if (branchName != null && branchName.trim().isNotEmpty) 'branchName': branchName.trim(),
+      if (inviterName != null && inviterName.trim().isNotEmpty) 'inviterName': inviterName.trim(),
+    },
+  ).toString();
+
+  static ({String branchId, String inviterId, String? branchName, String? inviterName})?
+  parseCrewJoin(String raw) {
+    final trimmed = raw.trim();
+    final uri = Uri.tryParse(trimmed);
+    if (uri != null && uri.scheme == 'gymics' && uri.host == 'crew-join') {
+      final bid = uri.queryParameters['branchId']?.trim() ?? '';
+      final iid = uri.queryParameters['inviterId']?.trim() ?? '';
+      final bName = uri.queryParameters['branchName']?.trim();
+      final iName = uri.queryParameters['inviterName']?.trim();
+      if (bid.isNotEmpty) {
+        return (
+          branchId: bid,
+          inviterId: iid,
+          branchName: (bName == null || bName.isEmpty) ? null : bName,
+          inviterName: (iName == null || iName.isEmpty) ? null : iName,
+        );
+      }
+    }
+    return null;
+  }
+
   static ({String trainerId, String branchId, String? trainerName})? parseCoachJoin(String raw) {
     final trimmed = raw.trim();
     final uri = Uri.tryParse(trimmed);

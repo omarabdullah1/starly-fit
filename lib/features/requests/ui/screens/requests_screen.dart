@@ -17,6 +17,7 @@ import '../../../../core/widgets/hud_common.dart';
 import '../../../../core/widgets/hud_toggle.dart';
 import '../../../../core/widgets/neon_button.dart';
 import '../../../auth/data/models/app_user.dart';
+import '../../../auth/data/models/user_role.dart';
 import '../../../booking/data/models/training_session.dart';
 import '../../../booking/data/repositories/booking_repository.dart';
 import '../../../clients/data/models/client.dart';
@@ -92,7 +93,10 @@ class RequestsScreen extends StatelessWidget {
                         final memberStep = r.status == RequestStatus.pendingMember;
                         final renewalStep = r.type == RequestType.subscriptionRenewal;
                         final isJoin = r.type == RequestType.coachJoin;
-                        final approveText = isJoin
+                        final isOnboarding = r.type == RequestType.coachOnboarding;
+                        final approveText = isOnboarding
+                            ? 'REVIEW & ACCEPT'
+                            : isJoin
                             ? (r.status == RequestStatus.pendingMember && r.coachAccepted
                                   ? 'CHOOSE PAYMENT'
                                   : r.coachAccepted
@@ -180,6 +184,10 @@ class RequestsScreen extends StatelessWidget {
     }
     if (r.type == RequestType.subscriptionRenewal) {
       await _approveRenewal(context, cubit, r, viewer);
+      return;
+    }
+    if (r.type == RequestType.coachOnboarding) {
+      await _approveCoachOnboarding(context, cubit, r, viewer);
       return;
     }
 
@@ -380,53 +388,45 @@ class RequestsScreen extends StatelessWidget {
                   for (final m in PaymentMethod.values)
                     Padding(
                       padding: EdgeInsets.only(bottom: 8.h),
-                      child: Opacity(
-                        opacity: m.isAvailable ? 1.0 : 0.48,
-                        child: HudCard(
-                          highlighted: method == m && m.isAvailable,
-                          onTap: m.isAvailable ? () => setSheet(() => method = m) : null,
-                          padding: EdgeInsets.all(12.r),
-                          child: Row(
-                            children: [
-                              Icon(
-                                switch (m) {
-                                  PaymentMethod.cash => Icons.payments_rounded,
-                                  PaymentMethod.instapay => Icons.account_balance_wallet_rounded,
-                                  PaymentMethod.starlyPass => Icons.qr_code_2_rounded,
-                                },
-                                color: m.isAvailable ? AppColors.primary : AppColors.textHint,
+                      child: HudCard(
+                        highlighted: method == m,
+                        onTap: () => setSheet(() => method = m),
+                        padding: EdgeInsets.all(12.r),
+                        child: Row(
+                          children: [
+                            Icon(
+                              switch (m) {
+                                PaymentMethod.cash => Icons.payments_rounded,
+                                PaymentMethod.instapay => Icons.account_balance_wallet_rounded,
+                              },
+                              color: AppColors.primary,
+                            ),
+                            SizedBox(width: 12.w),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(m.label, style: AppTypography.title.copyWith(fontSize: 15)),
+                                  Text(
+                                    switch (m) {
+                                      PaymentMethod.cash =>
+                                        'Pay in cash & your coach confirms',
+                                      PaymentMethod.instapay =>
+                                        'Pay via InstaPay link & upload screenshot',
+                                    },
+                                    style: AppTypography.caption,
+                                  ),
+                                ],
                               ),
-                              SizedBox(width: 12.w),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(m.label, style: AppTypography.title.copyWith(fontSize: 15)),
-                                    Text(
-                                      switch (m) {
-                                        PaymentMethod.cash =>
-                                          'Pay in cash & your coach confirms',
-                                        PaymentMethod.instapay =>
-                                          'Pay via InstaPay link & upload screenshot',
-                                        PaymentMethod.starlyPass =>
-                                          'غير متاح حاليا · Digital gym pass coming soon',
-                                      },
-                                      style: AppTypography.caption,
-                                    ),
-                                  ],
-                                ),
+                            ),
+                            if (method == m)
+                              const Icon(Icons.check_circle_rounded, color: AppColors.primary)
+                            else
+                              const Icon(
+                                Icons.radio_button_unchecked_rounded,
+                                color: AppColors.textHint,
                               ),
-                              if (!m.isAvailable)
-                                const HudBadge(text: 'غير متاح حاليا', color: AppColors.danger)
-                              else if (method == m)
-                                const Icon(Icons.check_circle_rounded, color: AppColors.primary)
-                              else
-                                const Icon(
-                                  Icons.radio_button_unchecked_rounded,
-                                  color: AppColors.textHint,
-                                ),
-                            ],
-                          ),
+                          ],
                         ),
                       ),
                     ),
@@ -601,6 +601,119 @@ class RequestsScreen extends StatelessWidget {
     );
     if (confirmed == true) {
       await cubit.decide(r, approve: true, discountPct: discount);
+    }
+  }
+
+  Future<void> _approveCoachOnboarding(
+    BuildContext context,
+    RequestsCubit cubit,
+    AppRequest r,
+    AppUser viewer,
+  ) async {
+    final targetId = r.targetUserId ?? r.createdById;
+    final applicant = await getIt<TeamRepository>().getUser(targetId);
+    if (!context.mounted) return;
+
+    var selectedShift = ShiftType.fromKey(r.requestedShift);
+    final allowedRoles = [
+      UserRole.trainer,
+      UserRole.assistant,
+      if (viewer.role.isDirector) UserRole.fitnessManager,
+    ];
+    var selectedRole = applicant != null && allowedRoles.contains(applicant.role)
+        ? applicant.role
+        : UserRole.trainer;
+
+    final confirmed = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => Padding(
+          padding: EdgeInsets.fromLTRB(
+            20.w,
+            20.h,
+            20.w,
+            MediaQuery.viewInsetsOf(ctx).bottom + 24.h,
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('REVIEW NEW COACH', style: AppTypography.hudHeadline),
+                SizedBox(height: 6.h),
+                HudCard(
+                  padding: EdgeInsets.all(12.r),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        applicant?.name ?? r.targetUserName ?? r.createdByName,
+                        style: AppTypography.title,
+                      ),
+                      SizedBox(height: 4.h),
+                      if (applicant?.email != null)
+                        Text('Login: ${applicant!.email}', style: AppTypography.caption),
+                      if (applicant?.phone != null)
+                        Text('Phone: ${applicant!.phone}', style: AppTypography.caption),
+                      if (applicant != null)
+                        Text('Gender: ${applicant.gender.label}', style: AppTypography.caption),
+                    ],
+                  ),
+                ),
+                SizedBox(height: 12.h),
+                Text('ASSIGN ROLE', style: AppTypography.hudLabel),
+                SizedBox(height: 6.h),
+                Wrap(
+                  spacing: 8.w,
+                  children: [
+                    for (final role in allowedRoles)
+                      ChoiceChip(
+                        label: Text(role.label),
+                        selected: selectedRole == role,
+                        onSelected: (_) => setSheet(() => selectedRole = role),
+                      ),
+                  ],
+                ),
+                SizedBox(height: 12.h),
+                Text('CONFIRM SHIFT', style: AppTypography.hudLabel),
+                SizedBox(height: 6.h),
+                Wrap(
+                  spacing: 8.w,
+                  children: [
+                    for (final s in ShiftType.values)
+                      ChoiceChip(
+                        label: Text('${s.label} (${s.rangeLabel})'),
+                        selected: selectedShift == s,
+                        onSelected: (_) => setSheet(() => selectedShift = s),
+                      ),
+                  ],
+                ),
+                SizedBox(height: 16.h),
+                NeonButton(
+                  label: 'Accept & Activate Coach',
+                  icon: Icons.verified_user_rounded,
+                  onPressed: () => Navigator.pop(ctx, true),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (confirmed == true) {
+      final days = r.requestedDays.isEmpty ? const [1, 2, 3, 4, 6, 7] : r.requestedDays;
+      await cubit.decide(
+        r,
+        approve: true,
+        approvedRole: selectedRole,
+        approvedSchedule: WorkSchedule(
+          days: days,
+          shiftType: selectedShift,
+          startHour: selectedShift.minHour,
+          endHour: selectedShift.maxHour,
+        ),
+      );
     }
   }
 

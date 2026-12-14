@@ -18,6 +18,7 @@ import '../../../auth/data/models/app_user.dart';
 import '../../../auth/data/models/user_role.dart';
 import '../../logic/team_cubit.dart';
 import '../../logic/team_state.dart';
+import '../widgets/coach_join_qr_helper.dart';
 
 /// Crew roster grouped by role; directors filter by branch.
 class TeamScreen extends StatelessWidget {
@@ -50,6 +51,18 @@ class TeamScreen extends StatelessWidget {
                     Text('TEAM', style: AppTypography.hudHeadline),
                     SizedBox(width: 10.w),
                     HudCounter(text: '${crew.length}'),
+                    const Spacer(),
+                    if (viewer.role.isManager || viewer.role.isDirector)
+                      IconButton(
+                        tooltip: 'Coach Join QR',
+                        onPressed: () => showCoachJoinQrDialog(
+                          context,
+                          viewer: viewer,
+                          branches: state.branches,
+                          selectedBranchId: state.branchFilter,
+                        ),
+                        icon: const Icon(Icons.qr_code_2_rounded, color: AppColors.primary),
+                      ),
                   ],
                 ),
                 if (viewer.role.isDirector && state.branches.isNotEmpty) ...[

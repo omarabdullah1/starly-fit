@@ -13,7 +13,9 @@ import '../../data/repositories/targets_repository.dart';
 
 /// Director-only settings for InstaPay link/account and package prices.
 class DirectorSettingsScreen extends StatefulWidget {
-  const DirectorSettingsScreen({super.key});
+  const DirectorSettingsScreen({super.key, this.embedded = false});
+
+  final bool embedded;
 
   @override
   State<DirectorSettingsScreen> createState() => _DirectorSettingsScreenState();
@@ -84,7 +86,7 @@ class _DirectorSettingsScreenState extends State<DirectorSettingsScreen> {
     r.when(
       success: (_) {
         showHudSnack(context, 'Settings saved');
-        context.pop();
+        if (!widget.embedded && context.canPop()) context.pop();
       },
       failure: (e) => showHudSnack(context, e, error: true),
     );
@@ -92,13 +94,19 @@ class _DirectorSettingsScreenState extends State<DirectorSettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (_loading) return const HudScaffold(title: 'Payment & Pricing', body: LoadingView());
-    return HudScaffold(
-      title: 'Payment & Pricing',
-      body: ListView(
-        padding: EdgeInsets.fromLTRB(20.w, 8.h, 20.w, 40.h),
-        children: [
-          const SectionHeader(title: 'InstaPay Account (Director)'),
+    if (_loading) {
+      return widget.embedded
+          ? const LoadingView()
+          : const HudScaffold(title: 'Payment & Pricing', body: LoadingView());
+    }
+    final content = ListView(
+      padding: EdgeInsets.fromLTRB(20.w, 8.h, 20.w, 40.h),
+      children: [
+        if (widget.embedded) ...[
+          Text('PAYMENT & PRICING', style: AppTypography.hudHeadline),
+          SizedBox(height: 8.h),
+        ],
+        const SectionHeader(title: 'InstaPay Account (Director)'),
           HudField(
             label: 'Account Name / IPA Handle',
             child: TextField(
@@ -163,7 +171,8 @@ class _DirectorSettingsScreenState extends State<DirectorSettingsScreen> {
           SizedBox(height: 18.h),
           NeonButton(label: 'Save Settings', icon: Icons.save_rounded, loading: _saving, onPressed: _save),
         ],
-      ),
-    );
+      );
+    if (widget.embedded) return content;
+    return HudScaffold(title: 'Payment & Pricing', body: content);
   }
 }

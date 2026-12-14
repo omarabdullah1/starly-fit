@@ -2,7 +2,7 @@ name: starly_fit
 description: "GYMICS - Fitness Management System: trainer sessions, bookings, subscriptions, targets, transfers & insights."
 publish_to: 'none'
 
-version: 1.12.0+16
+version: 1.12.1+17
 
 environment:
   sdk: ^3.11.5

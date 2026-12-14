@@ -9,6 +9,27 @@ abstract final class Validators {
     return ok ? null : 'Enter a valid email';
   }
 
+  static String? crewIdentifier(String? v) {
+    if (v == null || v.trim().isEmpty) return 'Username or email is required';
+    final s = v.trim();
+    if (s.contains('@')) {
+      return RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(s)
+          ? null
+          : 'Enter a valid email';
+    }
+    return RegExp(r'^[a-zA-Z0-9._-]{2,}$').hasMatch(s)
+        ? null
+        : 'Enter a valid username or email';
+  }
+
+  static String? memberIdentifier(String? v) {
+    if (v == null || v.trim().isEmpty) return 'Phone or username is required';
+    final clean = v.trim().toLowerCase();
+    if (clean == 'mem' || clean == 'member') return null;
+    final digits = clean.replaceAll(RegExp(r'\D'), '');
+    return digits.length >= 8 ? null : 'Enter a valid phone number or "mem"';
+  }
+
   static String? password(String? v) {
     if (v == null || v.isEmpty) return 'Password is required';
     return v.length < 6 ? 'At least 6 characters' : null;

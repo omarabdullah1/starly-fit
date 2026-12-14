@@ -21,10 +21,13 @@ class WelcomeScreen extends StatelessWidget {
       body: HudBackground(
         rails: true,
         child: SafeArea(
-          child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: 24.w),
-            child: Column(
-              children: [
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 460),
+              child: Padding(
+                padding: EdgeInsets.symmetric(horizontal: 24.w),
+                child: Column(
+                  children: [
                 SizedBox(height: 16.h),
                 Row(
                   children: [
@@ -91,6 +94,39 @@ class WelcomeScreen extends StatelessWidget {
                     ],
                   ),
                 ).animate().fadeIn(delay: 350.ms).slideY(begin: 0.25),
+                SizedBox(height: 10.h),
+                HudCard(
+                  onTap: () => context.push(AppRoutes.coachQrJoin),
+                  padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 12.h),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 40.r,
+                        height: 40.r,
+                        decoration: BoxDecoration(
+                          color: AppColors.surfaceHigh,
+                          borderRadius: BorderRadius.circular(10.r),
+                          border: Border.all(color: AppColors.borderBright),
+                        ),
+                        child: Icon(Icons.badge_rounded, color: AppColors.primary, size: 20.r),
+                      ),
+                      SizedBox(width: 12.w),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('NEW COACH? JOIN VIA QR', style: AppTypography.hudTitle),
+                            Text(
+                              'Scan your Manager\'s QR to apply',
+                              style: AppTypography.caption,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Icon(Icons.chevron_right_rounded, color: AppColors.primary),
+                    ],
+                  ),
+                ).animate().fadeIn(delay: 400.ms).slideY(begin: 0.25),
                 SizedBox(height: 14.h),
                 NeonButton(
                   label: 'Member Login',
@@ -110,6 +146,8 @@ class WelcomeScreen extends StatelessWidget {
           ),
         ),
       ),
+    ),
+    ),
     );
   }
 }

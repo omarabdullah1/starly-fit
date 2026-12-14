@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../../core/supabase/supabase_config.dart';
 import '../../../../core/supabase/supabase_tables.dart';
+import '../../../../core/utils/auth_identifier.dart';
 import '../../../../core/utils/phone.dart';
 import '../../../../core/utils/result.dart';
 import '../../../clients/data/models/client.dart';
@@ -23,8 +24,9 @@ class AuthRepositoryImpl implements AuthRepository {
     required String password,
   }) =>
       guard(() async {
+        final resolved = AuthIdentifier.resolveCrewEmail(email);
         final res = await _sb.auth.signInWithPassword(
-          email: email.trim(),
+          email: resolved,
           password: password,
         );
         final uid = res.user?.id;
@@ -43,7 +45,7 @@ class AuthRepositoryImpl implements AuthRepository {
     required String password,
   }) =>
       guard(() async {
-        final email = PhoneX.memberEmail(phone);
+        final email = AuthIdentifier.resolveMemberEmail(phone);
         final res = await _sb.auth.signInWithPassword(
           email: email,
           password: password,
@@ -114,6 +116,49 @@ class AuthRepositoryImpl implements AuthRepository {
       });
 
   @override
+  Future<Result<void>> registerCoachViaQr({
+    required String branchId,
+    required String inviterId,
+    required String name,
+    required String identifier,
+    required String password,
+    required Gender gender,
+    String? phone,
+    required WorkSchedule schedule,
+  }) =>
+      guard(() async {
+        final email = AuthIdentifier.resolveCrewEmail(identifier);
+        if (password.trim().length < 6) {
+          throw Exception('Password must be at least 6 characters.');
+        }
+
+        final fnRes = await _sb.functions.invoke(
+          SupabaseConfig.manageAccountsFunction,
+          body: {
+            'action': 'register_coach_qr',
+            'branchId': branchId,
+            'inviterId': inviterId,
+            'name': name.trim(),
+            'email': email,
+            'password': password.trim(),
+            if (phone != null && phone.trim().isNotEmpty) 'phone': phone.trim(),
+            'gender': gender.key,
+            'shiftType': schedule.shiftType.key,
+            'startHour': schedule.startHour,
+            'endHour': schedule.endHour,
+            'days': schedule.days,
+          },
+        );
+
+        final data = fnRes.data is Map
+            ? Map<String, dynamic>.from(fnRes.data as Map)
+            : <String, dynamic>{};
+        if (fnRes.status >= 400 || data['error'] != null) {
+          throw Exception(data['error'] ?? 'Could not submit coach application.');
+        }
+      });
+
+  @override
   Future<AppUser?> restoreSession() async {
     final user = _sb.auth.currentUser;
     if (user == null) return null;
@@ -154,6 +199,8 @@ class AuthRepositoryImpl implements AuthRepository {
 
   @override
   Future<Result<void>> sendPasswordReset(String email) => guard(() async {
-        await _sb.auth.resetPasswordForEmail(email.trim());
+        await _sb.auth.resetPasswordForEmail(
+          AuthIdentifier.resolveCrewEmail(email),
+        );
       });
 }

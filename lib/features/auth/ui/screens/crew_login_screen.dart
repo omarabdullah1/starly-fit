@@ -50,9 +50,9 @@ class _CrewLoginViewState extends State<_CrewLoginView> {
   }
 
   Future<void> _forgot() async {
-    final error = Validators.email(_email.text);
+    final error = Validators.crewIdentifier(_email.text);
     if (error != null) {
-      showHudSnack(context, 'Enter your email first', error: true);
+      showHudSnack(context, 'Enter your username or email first', error: true);
       return;
     }
     final result = await context.read<AuthCubit>().resetPassword(_email.text);
@@ -76,9 +76,12 @@ class _CrewLoginViewState extends State<_CrewLoginView> {
           }
         },
         builder: (context, state) {
-          return SingleChildScrollView(
-            padding: EdgeInsets.fromLTRB(20.w, 12.h, 20.w, 24.h),
-            child: Form(
+          return Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 460),
+              child: SingleChildScrollView(
+                padding: EdgeInsets.fromLTRB(20.w, 12.h, 20.w, 24.h),
+                child: Form(
               key: _formKey,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -94,15 +97,15 @@ class _CrewLoginViewState extends State<_CrewLoginView> {
                   ).hudIn(1),
                   SizedBox(height: 28.h),
                   HudField(
-                    label: 'Email',
+                    label: 'Username or Email',
                     child: TextFormField(
                       controller: _email,
-                      keyboardType: TextInputType.emailAddress,
-                      autofillHints: const [AutofillHints.email],
+                      keyboardType: TextInputType.text,
+                      autofillHints: const [AutofillHints.username, AutofillHints.email],
                       textInputAction: TextInputAction.next,
-                      validator: Validators.email,
+                      validator: Validators.crewIdentifier,
                       decoration: const InputDecoration(
-                        hintText: 'coach@gym.com',
+                        hintText: 'ptd · fm · am · cpt  or  coach@gym.com',
                         prefixIcon: Icon(Icons.alternate_email_rounded),
                       ),
                     ),
@@ -141,7 +144,9 @@ class _CrewLoginViewState extends State<_CrewLoginView> {
                 ],
               ),
             ),
-          );
+          ),
+        ),
+      );
         },
       ),
     );

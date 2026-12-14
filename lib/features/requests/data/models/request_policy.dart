@@ -109,6 +109,9 @@ abstract final class RequestPolicy {
     if (r.type == RequestType.scheduleChange) {
       return ['Requested', 'Assistant', 'Manager', 'Updated'];
     }
+    if (r.type == RequestType.coachOnboarding) {
+      return ['Requested', 'Manager', 'Active'];
+    }
     return switch (r.createdByRole) {
       'trainer' => ['Requested', 'Assistant', 'Manager', 'Approved'],
       'fitness_manager' => ['Requested', 'Director', 'Approved'],

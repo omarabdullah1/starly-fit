@@ -27,7 +27,10 @@ enum RequestType {
   clientTransfer('client_transfer', 'Member Transfer'),
 
   /// Trainer request to change working shift / hours.
-  scheduleChange('schedule_change', 'Schedule Change');
+  scheduleChange('schedule_change', 'Schedule Change'),
+
+  /// New coach registered via Manager/Director QR awaiting approval.
+  coachOnboarding('coach_onboarding', 'Coach Onboarding');
 
   const RequestType(this.key, this.label);
   final String key;
@@ -259,6 +262,8 @@ class AppRequest extends Equatable {
         RequestType.clientTransfer =>
           '${clientName ?? 'Member'} → ${toTrainerName ?? 'New coach'}',
         RequestType.scheduleChange => '$createdByName · shift change',
+        RequestType.coachOnboarding =>
+          '${targetUserName ?? createdByName} · new coach',
       };
 
   String get subtitle => switch (type) {
@@ -290,6 +295,10 @@ class AppRequest extends Equatable {
         RequestType.scheduleChange =>
           '${ShiftType.fromKey(requestedShift).label} · '
               '${DateX.hourLabel(requestedStartHour ?? 6)}–${DateX.hourLabel(requestedEndHour ?? 15)}',
+        RequestType.coachOnboarding =>
+          '${ShiftType.fromKey(requestedShift).label} · '
+              '${DateX.hourLabel(requestedStartHour ?? 6)}–${DateX.hourLabel(requestedEndHour ?? 15)} · '
+              'Awaiting manager approval',
       };
 
   factory AppRequest.fromRow(Map<String, dynamic> m) => AppRequest(

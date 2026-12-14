@@ -123,11 +123,12 @@ class _CrewFormViewState extends State<_CrewFormView> {
                 ),
               ),
               HudField(
-                label: 'Email (login)',
+                label: 'Username or Email (login)',
                 child: TextFormField(
                   controller: _email,
-                  keyboardType: TextInputType.emailAddress,
-                  validator: Validators.email,
+                  keyboardType: TextInputType.text,
+                  validator: Validators.crewIdentifier,
+                  decoration: const InputDecoration(hintText: 'username or coach@gym.com'),
                 ),
               ),
               HudField(

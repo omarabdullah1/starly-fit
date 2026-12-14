@@ -69,6 +69,7 @@ class _RequestCardState extends State<RequestCard> {
     RequestType.subscriptionRenewal => Icons.autorenew_rounded,
     RequestType.discountUnlock => Icons.percent_rounded,
     RequestType.scheduleChange => Icons.schedule_rounded,
+    RequestType.coachOnboarding => Icons.badge_rounded,
   };
 
   @override

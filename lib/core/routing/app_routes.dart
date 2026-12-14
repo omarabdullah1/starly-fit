@@ -5,6 +5,7 @@ abstract final class AppRoutes {
   static const String crewLogin = '/login/crew';
   static const String memberLogin = '/login/member';
   static const String memberQrJoin = '/join/member';
+  static const String coachQrJoin = '/join/coach';
 
   /// Member home shell (lobby / book / progress / profile).
   static const String member = '/member';
@@ -33,8 +34,9 @@ abstract final class AppRoutes {
   static const String targets = '/targets';
   static const String trainerTarget = '/targets/trainer/:uid';
   static const String directorSettings = '/settings/director';
+  static const String reports = '/reports';
 
-  static const authRoutes = {welcome, crewLogin, memberLogin, memberQrJoin};
+  static const authRoutes = {welcome, crewLogin, memberLogin, memberQrJoin, coachQrJoin};
 
   static String clientDetails(String id) => '/clients/$id';
   static String clientEditPath(String id) => '/clients/$id/edit';

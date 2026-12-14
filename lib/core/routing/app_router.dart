@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../features/auth/ui/screens/coach_qr_join_screen.dart';
 import '../../features/auth/ui/screens/crew_login_screen.dart';
 import '../../features/auth/ui/screens/member_login_screen.dart';
 import '../../features/auth/ui/screens/member_qr_join_screen.dart';
@@ -19,6 +20,7 @@ import '../../features/history/ui/screens/session_history_screen.dart';
 import '../../features/home/ui/screens/crew_shell.dart';
 import '../../features/home/ui/screens/member_shell.dart';
 import '../../features/insights/ui/screens/leaderboard_screen.dart';
+import '../../features/reports/ui/screens/reports_screen.dart';
 import '../../features/requests/ui/screens/leave_request_screen.dart';
 import '../../features/targets/ui/screens/director_settings_screen.dart';
 import '../../features/targets/ui/screens/target_board_screen.dart';
@@ -81,6 +83,10 @@ class AppRouter {
         pageBuilder: (context, state) => _slide(state, const MemberQrJoinScreen()),
       ),
       GoRoute(
+        path: AppRoutes.coachQrJoin,
+        pageBuilder: (context, state) => _slide(state, const CoachQrJoinScreen()),
+      ),
+      GoRoute(
         path: AppRoutes.renewal,
         pageBuilder: (context, state) => _slide(
           state,
@@ -99,6 +105,10 @@ class AppRouter {
       GoRoute(
         path: AppRoutes.directorSettings,
         pageBuilder: (context, state) => _slide(state, const DirectorSettingsScreen()),
+      ),
+      GoRoute(
+        path: AppRoutes.reports,
+        pageBuilder: (context, state) => _slide(state, const ReportsScreen()),
       ),
       GoRoute(
         path: AppRoutes.member,

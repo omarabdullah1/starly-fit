@@ -6,6 +6,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../core/utils/result.dart';
 import '../../../core/utils/view_status.dart';
 import '../../auth/data/models/app_user.dart';
+import '../../auth/data/models/user_role.dart';
 import '../../clients/data/models/client.dart';
 import '../../clients/data/models/subscription_package.dart';
 import '../data/models/app_request.dart';
@@ -60,6 +61,8 @@ class RequestsCubit extends Cubit<RequestsState> {
     int? packageSessions,
     double? packagePrice,
     int? discountPct,
+    WorkSchedule? approvedSchedule,
+    UserRole? approvedRole,
     String? note,
   }) async {
     emit(state.copyWith(busyId: request.id, message: null));
@@ -71,6 +74,8 @@ class RequestsCubit extends Cubit<RequestsState> {
       packageSessions: packageSessions,
       packagePrice: packagePrice,
       discountPct: discountPct,
+      approvedSchedule: approvedSchedule,
+      approvedRole: approvedRole,
       note: note,
     );
     _feedback(r, approve ? 'Approved' : 'Rejected');

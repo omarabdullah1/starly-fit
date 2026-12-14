@@ -26,6 +26,19 @@ abstract interface class AuthRepository {
     TrainingType trainingType = TrainingType.oneToOne,
   });
 
+  /// Self-registration of a new coach via a manager/director's QR code.
+  /// Account stays inactive until approved by the branch Fitness Manager / Director.
+  Future<Result<void>> registerCoachViaQr({
+    required String branchId,
+    required String inviterId,
+    required String name,
+    required String identifier,
+    required String password,
+    required Gender gender,
+    String? phone,
+    required WorkSchedule schedule,
+  });
+
   /// Returns the profile of a persisted Supabase session, if any.
   Future<AppUser?> restoreSession();
 

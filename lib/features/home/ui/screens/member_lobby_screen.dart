@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:go_router/go_router.dart';
@@ -10,37 +9,42 @@ import '../../../../core/routing/app_routes.dart';
 import '../../../../core/session/session_store.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_typography.dart';
-import '../../../../core/utils/body_math.dart';
 import '../../../../core/utils/date_x.dart';
 import '../../../../core/utils/qr_payload.dart';
 import '../../../../core/utils/view_status.dart';
 import '../../../../core/widgets/hud_card.dart';
 import '../../../../core/widgets/hud_common.dart';
-import '../../../../core/widgets/hud_toggle.dart';
-import '../../../../core/widgets/level_header.dart';
 import '../../../../core/widgets/neon_button.dart';
 import '../../../../core/widgets/qr_scanner_sheet.dart';
-import '../../../../core/widgets/stat_ring.dart';
 import '../../../auth/data/models/app_user.dart';
 import '../../../clients/data/models/client.dart';
 import '../../../requests/data/repositories/requests_repository.dart';
+import '../../../requests/logic/requests_cubit.dart';
+import '../../../requests/logic/requests_state.dart';
 import '../../../team/data/repositories/team_repository.dart';
 import '../../logic/member_home_cubit.dart';
 import '../../logic/member_home_state.dart';
 
-/// Member lobby — the "HI. JAMES" screen: level, avatar, stat rings,
-/// streak and next session.
+/// Simplified Member Home inspired by Fitness Time:
+/// compact header, 2 summary cards (Membership & Next Session),
+/// and a clean 2x2 grid of 4 main actions.
 class MemberLobbyScreen extends StatefulWidget {
-  const MemberLobbyScreen({super.key, required this.onBook});
+  const MemberLobbyScreen({
+    super.key,
+    required this.onBook,
+    required this.onRequests,
+    required this.onProgress,
+  });
 
   final VoidCallback onBook;
+  final VoidCallback onRequests;
+  final VoidCallback onProgress;
 
   @override
   State<MemberLobbyScreen> createState() => _MemberLobbyScreenState();
 }
 
 class _MemberLobbyScreenState extends State<MemberLobbyScreen> {
-  int _tab = 0;
 
   Future<void> _scanCoachQr(BuildContext context, Client client) async {
     final raw = await Navigator.of(context).push<String>(
@@ -152,6 +156,50 @@ class _MemberLobbyScreenState extends State<MemberLobbyScreen> {
     );
   }
 
+  void _showCoachesSheet(BuildContext context, MemberHomeState state, Client client) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.fromLTRB(20.w, 20.h, 20.w, 28.h),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('MY COACHES (${state.trainers.length})', style: AppTypography.hudHeadline),
+              SizedBox(height: 12.h),
+              if (state.trainers.isEmpty)
+                const HudNotice(
+                  icon: Icons.sports_rounded,
+                  title: 'No subscribed coaches yet',
+                  message: 'Scan any coach QR code to train with one or multiple coaches.',
+                )
+              else
+                for (final coach in state.trainers) ...[
+                  _CoachCard(
+                    coach: coach,
+                    plan: client.planFor(coach.uid),
+                    defaultType: client.trainingType,
+                  ),
+                  SizedBox(height: 10.h),
+                ],
+              SizedBox(height: 6.h),
+              NeonButton(
+                label: 'Add Coach via QR',
+                icon: Icons.qr_code_scanner_rounded,
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  _scanCoachQr(context, client);
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return BlocBuilder<MemberHomeCubit, MemberHomeState>(
@@ -166,18 +214,25 @@ class _MemberLobbyScreenState extends State<MemberLobbyScreen> {
         final totalRemaining = activePlans.fold<int>(0, (s, p) => s + p.remainingSessions);
         final totalPackage = activePlans.fold<int>(0, (s, p) => s + p.packageSessions);
         final primaryTid = activePlans.firstOrNull?.trainerId;
+        final nextSession = state.upcoming.firstOrNull;
+        final passPayload = QrPayload.memberPass(client.id);
 
         return ListView(
           padding: EdgeInsets.fromLTRB(20.w, 12.h, 20.w, 120.h),
           children: [
-            if (client.createdAt != null)
-              Text('Joined ${DateX.pretty(client.createdAt!)}', style: AppTypography.caption),
             Row(
               children: [
                 Expanded(
-                  child: Text(
-                    'HI. ${client.name.split(' ').first.toUpperCase()}',
-                    style: AppTypography.hudHeadline,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'HI, ${client.name.split(' ').first.toUpperCase()}',
+                        style: AppTypography.hudHeadline,
+                      ),
+                      if (client.createdAt != null)
+                        Text('Joined ${DateX.pretty(client.createdAt!)}', style: AppTypography.caption),
+                    ],
                   ),
                 ),
                 IconButton(
@@ -191,139 +246,165 @@ class _MemberLobbyScreenState extends State<MemberLobbyScreen> {
                     context,
                     title: 'My Member QR',
                     subtitle: 'Show this code to your coach to activate your plan or check in.',
-                    qrWidget: QrImageView(
-                      data: QrPayload.memberPass(client.id),
-                      size: 200,
-                    ),
+                    copyValue: passPayload,
+                    qrWidget: QrImageView(data: passPayload, size: 200),
                   ),
                   icon: const Icon(Icons.qr_code_2_rounded, color: AppColors.primary),
                 ),
               ],
             ).hudIn(0),
-            SizedBox(height: 10.h),
+            SizedBox(height: 14.h),
             if (activePlans.isEmpty)
               Padding(
-                padding: EdgeInsets.only(bottom: 12.h),
+                padding: EdgeInsets.only(bottom: 14.h),
                 child: HudNotice(
                   icon: Icons.hourglass_top_rounded,
                   color: AppColors.warning,
                   title: 'Pending Coach Acceptance',
                   message:
-                      'Wait for your coach to accept your request in Requests, then tap the accepted request to choose payment. You can also scan another coach QR.',
+                      'Wait for your coach to accept your request, then tap it in Requests to choose payment.',
                   actions: Padding(
                     padding: EdgeInsets.all(10.r),
                     child: NeonButton(
                       label: 'Scan Coach QR',
                       icon: Icons.qr_code_scanner_rounded,
-                      height: 42.h,
+                      height: 40.h,
                       onPressed: () => _scanCoachQr(context, client),
                     ),
                   ),
                 ),
-              )
-            else ...[
-              HudCard(
-                highlighted: totalRemaining <= 1,
-                padding: EdgeInsets.all(12.r),
-                child: Row(
+              ),
+            Row(
+              children: [
+                Expanded(
+                  child: HudCard(
+                    highlighted: activePlans.isNotEmpty && totalRemaining <= 1,
+                    onTap: () => context.push(AppRoutes.renewal, extra: primaryTid),
+                    padding: EdgeInsets.all(14.r),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.card_membership_rounded,
+                              size: 18.r,
+                              color: activePlans.isEmpty
+                                  ? AppColors.warning
+                                  : totalRemaining > 0
+                                      ? AppColors.success
+                                      : AppColors.danger,
+                            ),
+                            SizedBox(width: 6.w),
+                            Text('MEMBERSHIP', style: AppTypography.hudLabel),
+                          ],
+                        ),
+                        SizedBox(height: 8.h),
+                        Text(
+                          activePlans.isEmpty
+                              ? 'Pending'
+                              : totalPackage > 0
+                                  ? '$totalRemaining / $totalPackage'
+                                  : 'Active',
+                          style: AppTypography.number.copyWith(fontSize: 22),
+                        ),
+                        SizedBox(height: 2.h),
+                        Text(
+                          activePlans.isEmpty ? 'Awaiting plan' : 'Sessions left · Tap to renew',
+                          style: AppTypography.caption,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                SizedBox(width: 10.w),
+                Expanded(
+                  child: HudCard(
+                    highlighted: nextSession != null,
+                    onTap: widget.onBook,
+                    padding: EdgeInsets.all(14.r),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(Icons.event_available_rounded, size: 18.r, color: AppColors.primary),
+                            SizedBox(width: 6.w),
+                            Text('NEXT SESSION', style: AppTypography.hudLabel),
+                          ],
+                        ),
+                        SizedBox(height: 8.h),
+                        Text(
+                          nextSession == null
+                              ? 'None'
+                              : DateX.hourLabel(nextSession.hour).toUpperCase(),
+                          style: AppTypography.number.copyWith(fontSize: 22),
+                        ),
+                        SizedBox(height: 2.h),
+                        Text(
+                          nextSession == null
+                              ? 'Tap to book now'
+                              : '${DateX.short(nextSession.startAt)} · ${nextSession.trainerName ?? 'Coach'}',
+                          style: AppTypography.caption,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ).hudIn(1),
+            SizedBox(height: 16.h),
+            BlocBuilder<RequestsCubit, RequestsState>(
+              builder: (context, _) {
+                final reqBadge = context.read<RequestsCubit>().actionable.length;
+                return GridView.count(
+                  crossAxisCount: 2,
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  mainAxisSpacing: 12.h,
+                  crossAxisSpacing: 12.w,
+                  childAspectRatio: 1.15,
                   children: [
-                    Icon(
-                      Icons.card_membership_rounded,
-                      color: totalRemaining > 0 ? AppColors.success : AppColors.danger,
+                    _QuickActionTile(
+                      icon: Icons.calendar_month_rounded,
+                      title: 'Booking',
+                      subtitle: '${state.upcoming.length} upcoming',
+                      color: AppColors.primary,
+                      onTap: widget.onBook,
                     ),
-                    SizedBox(width: 10.w),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            activePlans.length > 1
-                                ? 'SUBSCRIPTIONS (${activePlans.length} COACHES)'
-                                : 'SUBSCRIPTION',
-                            style: AppTypography.hudLabel,
-                          ),
-                          Text(
-                            totalPackage > 0
-                                ? '$totalRemaining / $totalPackage sessions left'
-                                : 'Active Membership',
-                            style: AppTypography.title.copyWith(fontSize: 15),
-                          ),
-                        ],
-                      ),
+                    _QuickActionTile(
+                      icon: Icons.insights_rounded,
+                      title: 'My Progress',
+                      subtitle: 'Lvl ${client.level} · ${state.weekStreak}wk streak',
+                      color: AppColors.success,
+                      onTap: widget.onProgress,
                     ),
-                    NeonButton(
-                      label: 'Renew',
-                      icon: Icons.autorenew_rounded,
-                      expand: false,
-                      height: 36.h,
-                      onPressed: () => context.push(AppRoutes.renewal, extra: primaryTid),
+                    _QuickActionTile(
+                      icon: Icons.inbox_rounded,
+                      title: 'Requests',
+                      subtitle: reqBadge > 0 ? '$reqBadge waiting on you' : 'All caught up',
+                      color: reqBadge > 0 ? AppColors.warning : AppColors.info,
+                      badge: reqBadge,
+                      onTap: widget.onRequests,
+                    ),
+                    _QuickActionTile(
+                      icon: Icons.sports_rounded,
+                      title: 'My Coaches',
+                      subtitle: '${state.trainers.length} active · QR join',
+                      color: AppColors.violet,
+                      onTap: () => _showCoachesSheet(context, state, client),
                     ),
                   ],
-                ),
-              ),
-              SizedBox(height: 12.h),
-            ],
-            LevelHeader(
-              level: client.level,
-              xp: client.xpInLevel,
-              xpMax: Client.xpPerLevel,
-              sideLabel: 'Streak',
-              sideValue: '${state.weekStreak} wk',
-              sideIcon: Icons.local_fire_department_rounded,
-            ).hudIn(1),
-            SizedBox(height: 12.h),
-            HudToggle(
-              options: const ['Stats', 'Goal & Streak'],
-              selected: _tab,
-              onChanged: (i) => setState(() => _tab = i),
-            ),
-            SizedBox(height: 8.h),
-            AnimatedSwitcher(
-              duration: const Duration(milliseconds: 350),
-              child: _tab == 0
-                  ? _StatsStage(key: const ValueKey('stats'), client: client)
-                  : _GoalStage(key: const ValueKey('goal'), state: state),
-            ),
-            SectionHeader(title: 'Next Session', trailing: '${state.upcoming.length} booked'),
-            _NextSession(state: state, onBook: widget.onBook).hudIn(3),
-            SectionHeader(
-              title: 'My Coaches',
-              trailing: '${state.trainers.length} active',
-            ),
-            if (state.trainers.isEmpty)
-              Padding(
-                padding: EdgeInsets.only(bottom: 12.h),
-                child: HudNotice(
-                  icon: Icons.sports_rounded,
-                  title: 'No subscribed coaches yet',
-                  message: 'Scan any coach QR code to train with one or multiple coaches.',
-                  actions: Padding(
-                    padding: EdgeInsets.all(10.r),
-                    child: NeonButton(
-                      label: 'Add Coach via QR',
-                      icon: Icons.qr_code_scanner_rounded,
-                      height: 42.h,
-                      onPressed: () => _scanCoachQr(context, client),
-                    ),
-                  ),
-                ),
-              )
-            else ...[
-              for (var i = 0; i < state.trainers.length; i++) ...[
-                _CoachCard(
-                  coach: state.trainers[i],
-                  plan: client.planFor(state.trainers[i].uid),
-                  defaultType: client.trainingType,
-                ).hudIn(4 + i),
-                SizedBox(height: 10.h),
-              ],
-              NeonButton(
-                label: 'Add Another Coach via QR',
-                icon: Icons.qr_code_scanner_rounded,
-                variant: NeonVariant.ghost,
-                height: 42.h,
-                onPressed: () => _scanCoachQr(context, client),
-              ),
+                );
+              },
+            ).hudIn(2),
+            if (nextSession != null) ...[
+              const SectionHeader(title: 'Up Next'),
+              _NextSession(state: state, onBook: widget.onBook).hudIn(3),
             ],
           ],
         );
@@ -332,185 +413,66 @@ class _MemberLobbyScreenState extends State<MemberLobbyScreen> {
   }
 }
 
-class _StatsStage extends StatelessWidget {
-  const _StatsStage({super.key, required this.client});
+class _QuickActionTile extends StatelessWidget {
+  const _QuickActionTile({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.color,
+    required this.onTap,
+    this.badge = 0,
+  });
 
-  final Client client;
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final Color color;
+  final VoidCallback onTap;
+  final int badge;
 
   @override
   Widget build(BuildContext context) {
-    final bmi = client.bmi;
-    final rings = [
-      StatRing(
-        icon: Icons.monitor_weight_outlined,
-        caption: BodyMath.fmt(client.weightKg, unit: 'kg'),
-        progress: client.weightKg == null ? 0 : 0.7,
-      ),
-      StatRing(
-        icon: Icons.speed_rounded,
-        caption: 'BMI ${BodyMath.fmt(bmi)}',
-        progress: bmi == null ? 0 : (1 - (bmi - 22).abs() / 15).clamp(0.05, 1),
-      ),
-      StatRing(
-        icon: Icons.water_drop_outlined,
-        caption: 'Fat ${BodyMath.fmt(client.bodyFatPct)}%',
-        progress: client.bodyFatPct == null ? 0 : (1 - client.bodyFatPct! / 50).clamp(0.05, 1),
-        color: AppColors.warning,
-      ),
-      StatRing(
-        icon: Icons.fitness_center_rounded,
-        caption: 'Mus ${BodyMath.fmt(client.muscleMassKg)}',
-        progress: client.muscleMassKg == null || client.weightKg == null
-            ? 0
-            : (client.muscleMassKg! / (client.weightKg! * 0.5)).clamp(0.05, 1),
-      ),
-      StatRing(
-        icon: Icons.sports_gymnastics_rounded,
-        caption: 'Lvl ${client.sessionsCompleted ~/ 10 + 1}',
-        progress: (client.sessionsCompleted % 10) / 10,
-      ),
-      StatRing(
-        icon: Icons.track_changes_rounded,
-        caption: '${client.metricsCount} logs',
-        progress: (client.metricsCount % 10) / 10,
-        color: AppColors.violet,
-      ),
-    ];
-    return SizedBox(
-      height: 320.h,
-      child: Row(
+    return HudCard(
+      onTap: onTap,
+      highlighted: badge > 0,
+      padding: EdgeInsets.all(14.r),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Column(
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              for (var i = 0; i < 3; i++)
-                rings[i].animate(delay: (120 * i).ms).fadeIn().slideX(begin: -0.4),
+              Container(
+                width: 44.r,
+                height: 44.r,
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(12.r),
+                  border: Border.all(color: color.withValues(alpha: 0.45)),
+                ),
+                child: Icon(icon, color: color, size: 24.r),
+              ),
+              if (badge > 0) HudBadge(text: '$badge', color: AppColors.danger),
             ],
           ),
-          Expanded(
-            child: Center(
-              child: Builder(
-                builder: (_) {
-                  final coachCount = client.allTrainerIds.length;
-                  return GymicsCrest(
-                    initials: client.initials,
-                    badge: 'LVL ${client.level}',
-                    subtitle: coachCount == 0
-                        ? 'Pending Join'
-                        : '$coachCount ${coachCount == 1 ? 'Coach' : 'Coaches'}',
-                    size: 120.r,
-                  );
-                },
-              ),
-            ),
-          ),
           Column(
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              for (var i = 3; i < 6; i++)
-                rings[i].animate(delay: (120 * (i - 3)).ms).fadeIn().slideX(begin: 0.4),
+              Text(title, style: AppTypography.title.copyWith(fontSize: 15)),
+              SizedBox(height: 2.h),
+              Text(
+                subtitle,
+                style: AppTypography.caption,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
             ],
           ),
         ],
       ),
     );
   }
-}
-
-class _GoalStage extends StatelessWidget {
-  const _GoalStage({super.key, required this.state});
-
-  final MemberHomeState state;
-
-  static const weeklyGoal = 3;
-
-  @override
-  Widget build(BuildContext context) {
-    final client = state.client!;
-    final done = state.sessionsThisWeek >= weeklyGoal;
-    return SizedBox(
-      height: 320.h,
-      child: Row(
-        children: [
-          Expanded(
-            child: Center(
-              child: GymicsCrest(
-                initials: client.initials,
-                badge: '${state.weekStreak} WK STREAK',
-                subtitle: '${client.sessionsCompleted} sessions',
-                size: 126.r,
-              ),
-            ),
-          ),
-          SizedBox(width: 8.w),
-          SizedBox(
-            width: 150.w,
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                HudCard(
-                  highlighted: done,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(child: Text('Weekly goal', style: AppTypography.caption)),
-                          Icon(
-                            Icons.emoji_events_rounded,
-                            color: done ? AppColors.primary : AppColors.textHint,
-                            size: 26.r,
-                          ),
-                        ],
-                      ),
-                      Text(
-                        done ? 'DONE' : '${state.sessionsThisWeek}/$weeklyGoal',
-                        style: AppTypography.number.copyWith(color: AppColors.primary),
-                      ),
-                    ],
-                  ),
-                ).hudIn(0),
-                SizedBox(height: 8.h),
-                _streakTile(
-                  'Current streak',
-                  '${state.weekStreak} weeks',
-                  Icons.local_fire_department_rounded,
-                ).hudIn(1),
-                SizedBox(height: 8.h),
-                _streakTile(
-                  'Sessions done',
-                  '${client.sessionsCompleted}',
-                  Icons.verified_rounded,
-                ).hudIn(2),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _streakTile(String label, String value, IconData icon) => HudCard(
-    padding: EdgeInsets.all(12.r),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(label, style: AppTypography.caption),
-        SizedBox(height: 4.h),
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                value.toUpperCase(),
-                style: AppTypography.hudTitle.copyWith(color: AppColors.primary),
-              ),
-            ),
-            Icon(icon, size: 18.r, color: AppColors.primary),
-          ],
-        ),
-      ],
-    ),
-  );
 }
 
 class _NextSession extends StatelessWidget {

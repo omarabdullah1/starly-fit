@@ -3,6 +3,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../../core/supabase/supabase_config.dart';
 import '../../../../core/supabase/supabase_tables.dart';
 import '../../../../core/supabase/supabase_x.dart';
+import '../../../../core/utils/auth_identifier.dart';
 import '../../../../core/utils/result.dart';
 import '../../../auth/data/models/app_user.dart';
 import '../../../auth/data/models/user_role.dart';
@@ -114,7 +115,7 @@ class TeamRepositoryImpl implements TeamRepository {
           body: {
             'action': 'create_crew',
             'name': name.trim(),
-            'email': email.trim(),
+            'email': AuthIdentifier.resolveCrewEmail(email),
             'password': password,
             'role': role.key,
             'gender': gender.key,

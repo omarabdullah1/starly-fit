@@ -1,10 +1,13 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:starly_fit/core/utils/auth_identifier.dart';
 import 'package:starly_fit/core/utils/body_math.dart';
 import 'package:starly_fit/core/utils/qr_payload.dart';
 import 'package:starly_fit/features/auth/data/models/app_user.dart';
 import 'package:starly_fit/features/auth/data/models/user_role.dart';
 import 'package:starly_fit/features/clients/data/models/client.dart';
 import 'package:starly_fit/features/clients/data/models/subscription_package.dart';
+import 'package:starly_fit/features/reports/data/models/report_data.dart';
+import 'package:starly_fit/features/reports/data/services/pdf_report_builder.dart';
 import 'package:starly_fit/features/requests/data/models/app_request.dart';
 import 'package:starly_fit/features/requests/data/models/request_policy.dart';
 import 'package:starly_fit/features/targets/data/models/branch_target.dart';
@@ -161,7 +164,7 @@ void main() {
 
     const cfg = GymAppConfig();
     expect(kPackageSessions, [1, 4, 8, 12, 24]);
-    expect(PaymentMethod.starlyPass.isAvailable, isFalse);
+    expect(PaymentMethod.values, [PaymentMethod.cash, PaymentMethod.instapay]);
     expect(PaymentMethod.instapay.isAvailable, isTrue);
     expect(GymAppConfig.discounted(cfg.priceFor(8, TrainingType.oneToOne), 15), 2040);
 
@@ -169,6 +172,18 @@ void main() {
     expect(QrPayload.parseCoachJoin(coachQr), (trainerId: 't1', branchId: 'b1', trainerName: null));
     final memberQr = QrPayload.memberPass('c99');
     expect(QrPayload.parseMemberPass(memberQr), 'c99');
+    final crewQr = QrPayload.crewJoin(
+      branchId: 'b1',
+      inviterId: 'm1',
+      branchName: 'Main',
+      inviterName: 'Manager',
+    );
+    expect(QrPayload.parseCrewJoin(crewQr), (
+      branchId: 'b1',
+      inviterId: 'm1',
+      branchName: 'Main',
+      inviterName: 'Manager',
+    ));
   });
 
   test('BMI', () {
@@ -317,5 +332,97 @@ void main() {
     expect(target.events.length, 2);
     expect(target.eventsFor('t1').length, 2);
     expect(target.eventsFor('a1').length, 1);
+  });
+
+  test('AuthIdentifier resolves short demo usernames and full emails/phones', () {
+    expect(AuthIdentifier.resolveCrewEmail('ptd'), 'ptd@gymics.demo');
+    expect(AuthIdentifier.resolveCrewEmail('FM'), 'fm@gymics.demo');
+    expect(AuthIdentifier.resolveCrewEmail('am'), 'am@gymics.demo');
+    expect(AuthIdentifier.resolveCrewEmail('cpt'), 'cpt@gymics.demo');
+    expect(AuthIdentifier.resolveCrewEmail('coach@gym.com'), 'coach@gym.com');
+
+    expect(
+      AuthIdentifier.resolveMemberEmail('mem'),
+      'm01000000001@members.gymanagy.app',
+    );
+    expect(
+      AuthIdentifier.resolveMemberEmail('01012345678'),
+      'm01012345678@members.gymanagy.app',
+    );
+  });
+
+  test('coach_onboarding requires Manager or Director approval', () {
+    final req = AppRequest(
+      id: 'co1',
+      type: RequestType.coachOnboarding,
+      status: RequestStatus.pendingManager,
+      branchId: 'b1',
+      createdById: 'new_coach',
+      createdByName: 'New Coach',
+      createdByRole: 'trainer',
+      createdAt: DateTime(2030),
+      targetUserId: 'new_coach',
+      targetUserName: 'New Coach',
+      requestedShift: 'morning',
+      requestedStartHour: 6,
+      requestedEndHour: 15,
+    );
+    expect(RequestPolicy.canAct(req, manager), isTrue);
+    expect(RequestPolicy.canAct(req, director), isTrue);
+    expect(RequestPolicy.canAct(req, otherManager), isFalse);
+    expect(RequestPolicy.canAct(req, assistant), isFalse);
+    expect(RequestPolicy.canAct(req, fullAssistant), isFalse);
+    expect(RequestPolicy.next(req, manager, approve: true), RequestStatus.approved);
+    expect(RequestPolicy.next(req, manager, approve: false), RequestStatus.rejected);
+    expect(RequestPolicy.stages(req), ['Requested', 'Manager', 'Active']);
+  });
+
+  test('PdfReportBuilder generates valid PDF bytes', () async {
+    final data = DirectorReportData(
+      filter: const DirectorReportFilter(year: 2026, month: 12),
+      scopeLabel: 'All Branches',
+      generatedAt: DateTime(2026, 12, 14, 12, 0),
+      generatedBy: 'PT Director',
+      branches: const [
+        BranchReportSummary(
+          branchId: 'b1',
+          branchName: 'Main Branch',
+          targetAmount: 50000,
+          achievedAmount: 32000,
+          cashTotal: 20000,
+          cashCount: 8,
+          instapayTotal: 12000,
+          instapayCount: 5,
+          activeCoaches: 4,
+          completedSessions: 45,
+          attendedSlots: 52,
+        ),
+      ],
+      coaches: const [
+        CoachReportRow(
+          uid: 't1',
+          name: 'Coach Ali',
+          branchId: 'b1',
+          branchName: 'Main Branch',
+          roleLabel: 'Trainer',
+          active: true,
+          targetAmount: 25000,
+          achievedAmount: 18000,
+          cashTotal: 12000,
+          instapayTotal: 6000,
+          offAndLeaveDays: 2,
+          breaksCount: 10,
+          breakMinutes: 200,
+          completedSessions: 25,
+          oneToOneSessions: 20,
+          groupSessions: 5,
+          attendedSlots: 30,
+        ),
+      ],
+    );
+
+    final bytes = await PdfReportBuilder.build(data, loadGoogleFonts: false);
+    expect(bytes.length, greaterThan(500));
+    expect(String.fromCharCodes(bytes.take(5)), '%PDF-');
   });
 }

@@ -77,6 +77,39 @@ class AuthCubit extends Cubit<AuthState> {
     );
   }
 
+  Future<String?> registerCoachViaQr({
+    required String branchId,
+    required String inviterId,
+    required String name,
+    required String identifier,
+    required String password,
+    required Gender gender,
+    String? phone,
+    required WorkSchedule schedule,
+  }) async {
+    emit(state.copyWith(status: ViewStatus.submitting, error: null));
+    final result = await _repository.registerCoachViaQr(
+      branchId: branchId,
+      inviterId: inviterId,
+      name: name,
+      identifier: identifier,
+      password: password,
+      gender: gender,
+      phone: phone,
+      schedule: schedule,
+    );
+    return result.when(
+      success: (_) {
+        emit(state.copyWith(status: ViewStatus.ready, error: null));
+        return null;
+      },
+      failure: (e) {
+        emit(state.copyWith(status: ViewStatus.failure, error: e));
+        return e;
+      },
+    );
+  }
+
   Future<String?> resetPassword(String email) async {
     final r = await _repository.sendPasswordReset(email);
     return r.when(success: (_) => null, failure: (e) => e);

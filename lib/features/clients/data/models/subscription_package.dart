@@ -11,15 +11,14 @@ const List<int> kDiscountTiers = [0, 5, 10, 15];
 
 enum PaymentMethod {
   cash('cash', 'Cash'),
-  instapay('instapay', 'InstaPay'),
-  starlyPass('starly_pass', 'Starly Pass');
+  instapay('instapay', 'InstaPay');
 
   const PaymentMethod(this.key, this.label);
 
   final String key;
   final String label;
 
-  bool get isAvailable => this != PaymentMethod.starlyPass;
+  bool get isAvailable => true;
 
   static PaymentMethod fromKey(String? key) =>
       PaymentMethod.values.firstWhere((m) => m.key == key, orElse: () => PaymentMethod.cash);

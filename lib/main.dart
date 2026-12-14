@@ -40,18 +40,26 @@ class GymicsApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ScreenUtilInit(
-      designSize: const Size(390, 844),
-      minTextAdapt: true,
-      splitScreenMode: true,
-      builder: (context, child) {
-        return MaterialApp.router(
-          title: 'GYMICS',
-          debugShowCheckedModeBanner: false,
-          theme: AppTheme.dark,
-          darkTheme: AppTheme.dark,
-          themeMode: ThemeMode.dark,
-          routerConfig: AppRouter.router,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final wide = constraints.maxWidth >= 700;
+        final designSize = wide && constraints.maxHeight > 0
+            ? Size(constraints.maxWidth, constraints.maxHeight)
+            : const Size(390, 844);
+        return ScreenUtilInit(
+          designSize: designSize,
+          minTextAdapt: true,
+          splitScreenMode: true,
+          builder: (context, child) {
+            return MaterialApp.router(
+              title: 'GYMICS · Starly Fit',
+              debugShowCheckedModeBanner: false,
+              theme: AppTheme.dark,
+              darkTheme: AppTheme.dark,
+              themeMode: ThemeMode.dark,
+              routerConfig: AppRouter.router,
+            );
+          },
         );
       },
     );

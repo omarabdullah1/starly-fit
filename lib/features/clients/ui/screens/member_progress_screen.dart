@@ -4,10 +4,15 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/routing/app_routes.dart';
+import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_typography.dart';
+import '../../../../core/utils/body_math.dart';
 import '../../../../core/widgets/diamond_button.dart';
+import '../../../../core/widgets/hud_card.dart';
 import '../../../../core/widgets/hud_common.dart';
 import '../../../../core/widgets/hud_toggle.dart';
+import '../../../../core/widgets/level_header.dart';
+import '../../../clients/data/models/client.dart';
 import '../../../history/data/models/session_stats.dart';
 import '../../../history/logic/session_history_state.dart';
 import '../../../history/ui/widgets/history_body.dart';
@@ -52,6 +57,28 @@ class _MemberProgressScreenState extends State<MemberProgressScreen> {
                 ),
                 SizedBox(height: 12.h),
                 if (_tab == 0) ...[
+                  LevelHeader(
+                    level: client.level,
+                    xp: client.xpInLevel,
+                    xpMax: Client.xpPerLevel,
+                    sideLabel: 'Streak',
+                    sideValue: '${state.weekStreak} wk',
+                    sideIcon: Icons.local_fire_department_rounded,
+                  ),
+                  SizedBox(height: 10.h),
+                  HudCard(
+                    padding: EdgeInsets.all(12.r),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceAround,
+                      children: [
+                        _MiniStat('Weight', BodyMath.fmt(client.weightKg, unit: 'kg')),
+                        _MiniStat('BMI', BodyMath.fmt(client.bmi)),
+                        _MiniStat('Body Fat', '${BodyMath.fmt(client.bodyFatPct)}%'),
+                        _MiniStat('Muscle', BodyMath.fmt(client.muscleMassKg, unit: 'kg')),
+                      ],
+                    ),
+                  ),
+                  SizedBox(height: 12.h),
                   MetricChartCard(metrics: state.metrics),
                   SectionHeader(title: 'Check-ins', trailing: '${state.metrics.length}'),
                   if (state.metrics.isEmpty)
@@ -89,6 +116,24 @@ class _MemberProgressScreenState extends State<MemberProgressScreen> {
           ],
         );
       },
+    );
+  }
+}
+
+class _MiniStat extends StatelessWidget {
+  const _MiniStat(this.label, this.value);
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Text(value, style: AppTypography.title.copyWith(fontSize: 14, color: AppColors.primary)),
+        SizedBox(height: 2.h),
+        Text(label, style: AppTypography.caption),
+      ],
     );
   }
 }

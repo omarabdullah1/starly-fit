@@ -21,7 +21,7 @@ import '../../data/models/subscription_package.dart';
 import '../../data/repositories/clients_repository.dart';
 
 /// Member subscription renewal screen: choose package (1/4/8/12/24), payment
-/// type (Cash / InstaPay + screenshot / Starly Pass unavailable) & submit.
+/// type (Cash / InstaPay + screenshot) & submit.
 class RenewalRequestScreen extends StatefulWidget {
   const RenewalRequestScreen({super.key, this.initialTrainerId});
 
@@ -243,7 +243,7 @@ class _RenewalRequestScreenState extends State<RenewalRequestScreen> {
                       child: _PaymentTile(
                         method: m,
                         selected: _method == m,
-                        onTap: m.isAvailable ? () => setState(() => _method = m) : null,
+                        onTap: () => setState(() => _method = m),
                       ),
                     ),
                   if (_method == PaymentMethod.instapay) ...[
@@ -393,46 +393,38 @@ class _PaymentTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final available = method.isAvailable;
     final icon = switch (method) {
       PaymentMethod.cash => Icons.payments_rounded,
       PaymentMethod.instapay => Icons.account_balance_wallet_rounded,
-      PaymentMethod.starlyPass => Icons.qr_code_2_rounded,
     };
-    return Opacity(
-      opacity: available ? 1.0 : 0.48,
-      child: HudCard(
-        highlighted: selected && available,
-        onTap: onTap,
-        padding: EdgeInsets.all(12.r),
-        child: Row(
-          children: [
-            Icon(icon, color: available ? AppColors.primary : AppColors.textHint),
-            SizedBox(width: 12.w),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(method.label, style: AppTypography.title.copyWith(fontSize: 15)),
-                  Text(
-                    switch (method) {
-                      PaymentMethod.cash => 'Pay in cash & your trainer confirms',
-                      PaymentMethod.instapay => 'Pay via InstaPay link & upload screenshot',
-                      PaymentMethod.starlyPass => 'غير متاح حاليا · Digital gym pass coming soon',
-                    },
-                    style: AppTypography.caption,
-                  ),
-                ],
-              ),
+    return HudCard(
+      highlighted: selected,
+      onTap: onTap,
+      padding: EdgeInsets.all(12.r),
+      child: Row(
+        children: [
+          Icon(icon, color: AppColors.primary),
+          SizedBox(width: 12.w),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(method.label, style: AppTypography.title.copyWith(fontSize: 15)),
+                Text(
+                  switch (method) {
+                    PaymentMethod.cash => 'Pay in cash & your trainer confirms',
+                    PaymentMethod.instapay => 'Pay via InstaPay link & upload screenshot',
+                  },
+                  style: AppTypography.caption,
+                ),
+              ],
             ),
-            if (!available)
-              const HudBadge(text: 'غير متاح حاليا', color: AppColors.danger)
-            else if (selected)
-              const Icon(Icons.check_circle_rounded, color: AppColors.primary)
-            else
-              const Icon(Icons.radio_button_unchecked_rounded, color: AppColors.textHint),
-          ],
-        ),
+          ),
+          if (selected)
+            const Icon(Icons.check_circle_rounded, color: AppColors.primary)
+          else
+            const Icon(Icons.radio_button_unchecked_rounded, color: AppColors.textHint),
+        ],
       ),
     );
   }

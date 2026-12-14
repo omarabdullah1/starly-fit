@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import '../../../../core/utils/result.dart';
 import '../../../auth/data/models/app_user.dart';
+import '../../../auth/data/models/user_role.dart';
 import '../../../clients/data/models/client.dart';
 import '../../../clients/data/models/subscription_package.dart';
 import '../models/app_request.dart';
@@ -98,6 +99,8 @@ abstract interface class RequestsRepository {
     int? packageSessions,
     double? packagePrice,
     int? discountPct,
+    WorkSchedule? approvedSchedule,
+    UserRole? approvedRole,
     String? note,
   });
 
